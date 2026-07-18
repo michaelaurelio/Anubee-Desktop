@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseLine, parseJsonl, isSyscall } from '@shared/ares-parse'
+import { parseLine, parseJsonl, isSyscall } from '@shared/anubee-parse'
 
 const SYSCALL = {
   type: 'syscall', id: 1, pid: 100, tid: 101, syscall_nr: 56, syscall: 'openat',

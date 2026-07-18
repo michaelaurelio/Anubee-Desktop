@@ -21,7 +21,7 @@ export function isCall(e: TraceEvent): e is FuncEvent {
 
 // Parse one JSONL line. Never throws: a malformed line or an object without a
 // string `type` discriminator becomes a ParseError. Drops/truncation are
-// expected in ARES output, so the caller keeps going.
+// expected in Anubee output, so the caller keeps going.
 export function parseLine(raw: string, line: number): { event?: TraceEvent; error?: ParseError } {
   const trimmed = raw.trim()
   if (trimmed === '') return {}
