@@ -22,7 +22,7 @@ function payload(over: Partial<ModRunPayload> = {}): ModRunPayload {
 function api(over: Partial<RunViewApi> = {}): RunViewApi {
   return {
     chooseProfile: vi.fn(async () => null), reload: vi.fn(async () => payload()),
-    copy: vi.fn(async () => {}), openExternal: vi.fn(async () => {}), open: vi.fn(), ...over,
+    copy: vi.fn(async () => {}), openExternal: vi.fn(async () => {}), open: vi.fn(), onError: vi.fn(), ...over,
   }
 }
 
@@ -59,7 +59,8 @@ describe('run view header', () => {
     const { host, view } = make()
     view.show(payload({ profile: null, profileSource: 'none', profilePath: null, notes: ['a note'], skippedLines: 3 }))
     const t = host.querySelector('.run-hdr')!.textContent!
-    expect(t).toContain('Profile: none · none')
+    expect(t).toContain('Profile: none')
+    expect(t).not.toContain('none · none')
     expect(t).toContain('3 lines skipped')
     expect(t).toContain('a note')
     view.show(payload())
@@ -93,13 +94,29 @@ describe('run view header', () => {
     expect(host.querySelector('.run-hdr')!.textContent).toContain('9 lines skipped')
   })
 
-  it('a failing chooseProfile or reload does not leave an unhandled rejection', async () => {
-    const { host, view } = make({ chooseProfile: vi.fn(async () => { throw new Error('nope') }), reload: vi.fn(async () => { throw new Error('nope') }) })
+  it.each(['profile', 'reload'])('a refused %s reaches onError and keeps the view', async act => {
+    const { host, a, view } = make({ chooseProfile: vi.fn(async () => { throw new Error('not an open mod run') }), reload: vi.fn(async () => { throw new Error('not an open mod run') }) })
     view.show(payload())
-    ;(host.querySelector('[data-act="profile"]') as HTMLElement).click()
-    ;(host.querySelector('[data-act="reload"]') as HTMLElement).click()
+    ;(host.querySelector(`[data-act="${act}"]`) as HTMLElement).click()
     await flush()
+    expect(a.onError).toHaveBeenCalledWith('not an open mod run')
     expect(host.querySelector('.run-hdr')!.textContent).toContain('run.jsonl')
+  })
+
+  it.each(['profile', 'reload'])('a %s answer that arrives after another run was shown is dropped', async act => {
+    let resolve!: (p: ModRunPayload) => void
+    const late = new Promise<ModRunPayload>(r => { resolve = r })
+    const { host, view } = make({ chooseProfile: vi.fn(() => late), reload: vi.fn(() => late) })
+    view.show(payload({ runPath: '/runs/old/run.jsonl' }))
+    ;(host.querySelector(`[data-act="${act}"]`) as HTMLElement).click()
+    view.show(payload({ runPath: '/runs/new/run.jsonl' }))
+    resolve(payload({ runPath: '/runs/old/run.jsonl', skippedLines: 7 }))
+    await flush()
+    const t = host.querySelector('.run-hdr')!.textContent!
+    expect(t).toContain('run.jsonl')
+    expect(t).not.toContain('7 lines skipped')
+    expect(host.querySelector('.run-hdr strong')!.textContent).toBe('run.jsonl')
+    expect(host.querySelector('.run-hdr')!.textContent).not.toContain('skipped')
   })
 
   it('Open another run calls open', () => {
@@ -218,6 +235,25 @@ describe('run view interaction', () => {
     ;(shadowOf().querySelector('.cp:not(.raw)') as HTMLElement).click()
     await flush()
     expect(a.copy).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('run view glance links', () => {
+  it('a glance link scrolls to its target inside the shadow root and leaves location.hash alone', () => {
+    const { view, shadowOf } = make()
+    view.show(payload())
+    const root = shadowOf()
+    const link = root.querySelector('.glance a[href^="#e"]') as HTMLElement
+    expect(link).not.toBeNull()
+    const target = root.getElementById(link.getAttribute('href')!.slice(1))!
+    expect(target).not.toBeNull()
+    const scroll = vi.fn(); target.scrollIntoView = scroll
+    const before = location.hash
+    const ev = new MouseEvent('click', { bubbles: true, cancelable: true })
+    link.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(true)
+    expect(scroll).toHaveBeenCalledTimes(1)
+    expect(location.hash).toBe(before)
   })
 })
 

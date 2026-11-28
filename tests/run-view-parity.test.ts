@@ -49,7 +49,7 @@ const cases: [string, Partial<ModRunPayload>][] = [
 describe('run view parity with the vendored view', () => {
   it.each(cases)('%s %j renders byte-equal to renderView(buildView(input))', (file, over) => {
     const host = document.createElement('div'); document.body.appendChild(host)
-    const view = createRunView(host, { chooseProfile: vi.fn(), reload: vi.fn(), copy: vi.fn(), openExternal: vi.fn(), open: vi.fn() })
+    const view = createRunView(host, { chooseProfile: vi.fn(), reload: vi.fn(), copy: vi.fn(), openExternal: vi.fn(), open: vi.fn(), onError: vi.fn() })
     const p: ModRunPayload = { ...base(), records: jsonl(file), ...over }
     view.show(p)
     const root = host.querySelector('.run-panel')!.shadowRoot!

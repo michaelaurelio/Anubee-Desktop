@@ -1,0 +1,29 @@
+import { describe, it, expect, vi } from 'vitest'
+import { wireModRun, viewAfterLoad } from '../src/renderer/mod-run-wire'
+
+function bridge() {
+  const h: { loaded?: (p: unknown) => void; error?: (m: string) => void } = {}
+  return { h, b: { onModRunLoaded: (cb: (p: never) => void) => { h.loaded = cb as never }, onModRunError: (cb: (m: string) => void) => { h.error = cb } } }
+}
+
+describe('wireModRun', () => {
+  it('shows a loaded run and switches to the Run view', () => {
+    const { h, b } = bridge(); const show = vi.fn(); const showView = vi.fn()
+    wireModRun(b, { show }, showView, vi.fn())
+    h.loaded!({ runPath: '/r' })
+    expect(show).toHaveBeenCalledWith({ runPath: '/r' })
+    expect(showView).toHaveBeenCalledWith('run')
+  })
+  it('toasts a modrun:error and does not switch views', () => {
+    const { h, b } = bridge(); const toast = vi.fn(); const showView = vi.fn()
+    wireModRun(b, { show: vi.fn() }, showView, toast)
+    h.error!('could not read the run')
+    expect(toast).toHaveBeenCalledWith('could not read the run')
+    expect(showView).not.toHaveBeenCalled()
+  })
+})
+
+describe('viewAfterLoad', () => {
+  it('leaves the Run view for the graph when a syscall run loads', () => expect(viewAfterLoad('run')).toBe('graph'))
+  it.each(['graph', 'flame', 'libs'] as const)('keeps %s', v => expect(viewAfterLoad(v)).toBe(v))
+})

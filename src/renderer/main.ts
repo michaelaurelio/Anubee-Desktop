@@ -49,6 +49,7 @@ import { showModal, closeModal, isModalOpen } from './modal'
 import { initLoadingUi, ingest, graph, errorToast } from './loading-ui'
 import { createRunView } from './run-view'
 import { reportOpenError, guardOpen } from './open-error'
+import { wireModRun, viewAfterLoad, type AppView } from './mod-run-wire'
 import { renderLogModal } from './log-view'
 import { logAppend } from './log-store'
 import { runLogged } from './run-logged'
@@ -176,7 +177,7 @@ let tags: Tag[] = []
 let dismissed: Dismissed[] = []
 let runB: number | undefined
 let diffMode: DiffMode = 'all'
-let currentView: 'graph' | 'flame' | 'libs' | 'run' = 'graph'
+let currentView: AppView = 'graph'
 // Unsaved-project-changes flag: set on any tag/dismiss/rule mutation, cleared
 // once Save project completes; drives the save-on-close confirmation.
 let dirty = false
@@ -413,7 +414,7 @@ async function refreshFlame(): Promise<void> {
   renderFlame(host, tree, rollup.truncated || tree.truncated, theme)
 }
 
-function showView(view: 'graph' | 'flame' | 'libs' | 'run'): void {
+function showView(view: AppView): void {
   currentView = view
   document.getElementById('cy')?.classList.toggle('hidden', view !== 'graph')
   document.getElementById('flame')?.classList.toggle('active', view === 'flame')
@@ -643,10 +644,9 @@ const runView = createRunView(document.getElementById('run')!, {
   copy: text => window.anubee.copyToClipboard(text),
   openExternal: url => window.anubee.modRunOpenExternal(url),
   open: () => { void window.anubee.openFile().then(r => { reportOpenError(r, errorToast) }, () => {}) },
+  onError: errorToast,
 })
-// A mod run replaces whatever view was up; a failed read of one is toasted (no trace:fail for it).
-window.anubee.onModRunLoaded(p => { runView.show(p); showView('run') })
-window.anubee.onModRunError(message => errorToast(message))
+wireModRun(window.anubee, runView, showView, errorToast)
 window.anubee.onLibMapped(l => libView.applyMapped(l))
 window.anubee.onLibUnmapped(l => libView.applyUnmapped(l))
 window.anubee.onLibStreamEnd(() => libView.streamEnded())
@@ -1195,6 +1195,7 @@ window.anubee.onLoaded(s => {
   document.getElementById('empty-state')?.classList.add('hidden')
   showTablePanel(true)
   document.getElementById('graph-empty')?.classList.remove('hidden')
+  if (currentView === 'run') showView(viewAfterLoad(currentView))
   showSide(false) // clear a prior run's open detail; refreshOrphans re-opens it if this run has orphans
   logAppend(s.errors > 0 ? 'warn' : 'success', 'load', `Loaded ${s.eventCount} events (${s.errors} parse errors)`)
   void refreshTags().then(() => {

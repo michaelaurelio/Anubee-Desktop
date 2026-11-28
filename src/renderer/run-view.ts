@@ -31,6 +31,7 @@ export interface RunViewApi {
   copy(text: string): Promise<void>
   openExternal(url: string): Promise<void>
   open(): void
+  onError(message: string): void
 }
 
 export interface RunViewHandle {
@@ -79,10 +80,23 @@ export function createRunView(host: HTMLElement, api: RunViewApi): RunViewHandle
   const style = document.createElement('style'); style.textContent = viewCss
   shadow.appendChild(style)
   V.wireView(shadow, { copy: t => api.copy(t), openLink: u => { void api.openExternal(u).catch(() => {}) } })
+  // The glance's #eN links point inside the shadow root, where the page's own
+  // fragment navigation cannot reach them.
+  shadow.addEventListener('click', ev => {
+    const t = ev.target as Element | null
+    const a = t?.closest?.('a[href^="#"]')
+    if (!a) return
+    ev.preventDefault()
+    shadow.getElementById((a.getAttribute('href') as string).slice(1))?.scrollIntoView()
+  })
+  // Bumped by every show/clear; an answer to Reload or Change profile that was
+  // asked before the latest one is stale and dropped.
+  let epoch = 0
+  const fail = (e: unknown): void => api.onError(e instanceof Error ? e.message : String(e))
 
   function drawHeader(p: ModRunPayload): void {
     const profile = document.createElement('span')
-    profile.textContent = `Profile: ${p.profilePath ?? 'none'} · ${p.profileSource}`
+    profile.textContent = p.profilePath === null && p.profileSource === 'none' ? 'Profile: none' : `Profile: ${p.profilePath ?? 'none'} · ${p.profileSource}`
     const change = button('profile', 'Change profile…')
     const reload = button('reload', 'Reload')
     const another = button('open', 'Open another run…')
@@ -94,12 +108,18 @@ export function createRunView(host: HTMLElement, api: RunViewApi): RunViewHandle
     if (p.skippedLines > 0) lines.push(row(`${p.skippedLines} lines skipped`))
     for (const n of p.notes) lines.push(row(n))
     hdr.replaceChildren(...lines)
-    change.onclick = () => { void api.chooseProfile(p.runPath).then(n => { if (n) show(n) }, () => {}) }
-    reload.onclick = () => { void api.reload(p.runPath).then(show, () => {}) }
+    const apply = (e: number) => (n: ModRunPayload | null): void => { if (n && e === epoch) render(n) }
+    change.onclick = () => { void api.chooseProfile(p.runPath).then(apply(epoch), fail) }
+    reload.onclick = () => { void api.reload(p.runPath).then(apply(epoch), fail) }
     another.onclick = () => api.open()
   }
 
   function show(p: ModRunPayload): void {
+    epoch++
+    render(p)
+  }
+
+  function render(p: ModRunPayload): void {
     empty.hidden = true; hdr.hidden = false; panel.hidden = false
     drawHeader(p)
     for (const n of [...shadow.childNodes]) if (n !== style) n.remove()
@@ -109,6 +129,7 @@ export function createRunView(host: HTMLElement, api: RunViewApi): RunViewHandle
   }
 
   function clear(): void {
+    epoch++
     for (const n of [...shadow.childNodes]) if (n !== style) n.remove()
     hdr.replaceChildren()
     empty.hidden = false; hdr.hidden = true; panel.hidden = true
