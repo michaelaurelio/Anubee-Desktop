@@ -1852,4 +1852,4 @@ fixtures carry BOM and CRLF bytes on purpose.
 Network values are defanged by the model (`AnubeeModView.defang`). `tlds.txt` is the
 IANA TLD snapshot it uses; nothing is fetched at runtime. A host that runs the model
 without a filesystem passes the file's text as `input.tlds` to `buildView`; without it
-only the last label of a hostname is bracketed.
+every dot of a hostname is bracketed.

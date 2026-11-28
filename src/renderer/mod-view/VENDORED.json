@@ -1,8 +1,8 @@
 {
-  "anubeeCommit": "242096e6aed951ce0e9130589e629a84d9213a4e",
+  "anubeeCommit": "4d14b8768c16a9bce2d00379e7784caf35dae8b6",
   "files": {
-    "model.js": "b615c1a2491cb5e7ad8d81314307f6f4af82b602bb606d9eaee8a979ee709835",
-    "render.js": "8c0c967b385f2d71d467a92340ae96ffbfc355413c5c5591f50555c2034bbde0",
+    "model.js": "04e22322931d7f6b30e91c33079d2f4330a45b20a7a01b3471b98023e66dd4fe",
+    "render.js": "8e0fb16a116f2916b0d7b08c458e7363dc83e5a4bb2424c068e55171837213d9",
     "templates.json": "adf12f88c07ec609da95c9725b70a66e058d6dce8bf0dc2c53b268123a1f415d",
     "tlds.txt": "e3dacf3e69ce20b14f23414f100e2160ffae6fd343ef52d5a3e8f1aac4e96be5",
     "view.css": "1c7dbe541e343188e821a12bb6005520e765fefbf60a34918e7afdd7eb427a73"
@@ -13,7 +13,7 @@
     "badging-basic.txt": "86b7a88a7e5ccdf838d97c5eccf050d2aada414b2522cfce4f1b9bbebb0cab10",
     "badging-bom-old-form.expected.json": "2bcfe42f2439fb92a66e44420d62da4bf1ce053429c80572f8e0d78f5164fa7a",
     "badging-bom-old-form.txt": "f909735d0fb2f1afb95b4ce20ed006322aca713ebbff12afcac5d67ec2a5fd48",
-    "defang-cases.json": "b1adcea32dc6063624eb1a7d736ba50290ddf65c2bc57767f7255896dc86ce8d",
+    "defang-cases.json": "55a5a9593848948fe7dc1874b9e80303b0f68bd229c63aea2d2f6ee350ac418a",
     "degraded.jsonl": "d8a7cff2d18e10f61c7478cfba4fee5387299325c532745b55281f6ba054343e",
     "expected-findings.json": "299086ba591fc547deed6a2d3c6bc4e5d2b0dbac8739c299dda5744391c21edf",
     "fork-helper.jsonl": "da69e2a016f3492ea0956b82311c6a0d18dd777cfddcfc8ca527a99953ea34d3",
