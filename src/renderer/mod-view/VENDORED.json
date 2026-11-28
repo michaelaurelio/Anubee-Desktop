@@ -1,7 +1,7 @@
 {
-  "anubeeCommit": "724567368aa89e843c20314e1539e705a4e0cf7e",
+  "anubeeCommit": "5ffbbddb54992815f27a580070b9bbab3aa9aa8f",
   "files": {
-    "model.js": "289d43f8fbde696091b2187e10f65086c2f8eb5cf9aed6684cd0caea9d75eb26",
+    "model.js": "84b4818867d642051f51d7f2f93adabaadb5728263d5d04c24ebe1e91ac3b369",
     "render.js": "e5c8653323729d91c50ccd5a582568ac9d8a0e82052a5ce9bcd678202428c099",
     "templates.json": "adf12f88c07ec609da95c9725b70a66e058d6dce8bf0dc2c53b268123a1f415d",
     "tlds.txt": "e3dacf3e69ce20b14f23414f100e2160ffae6fd343ef52d5a3e8f1aac4e96be5",
