@@ -1881,8 +1881,10 @@ flowchart LR
   time; Reload re-reads it and *Open another run...* replaces it.
 - **Profile lookup order.** chosen file, then `noise-profile.json` beside the run,
   in the parent, in the grandparent, the remembered profile (stored in userData),
-  then none. Each candidate is read only if it is a regular file within 4 MiB and
-  not a link; a refused or absent candidate leaves a note in the header.
+  then none. Each candidate is read only if it is a regular file within 4 MiB,
+  not a link, and a version-1 profile; a refused or absent candidate leaves a note
+  in the header. A profile picked with *Change profile...* is kept across Reload
+  (cleared when another run opens) and is remembered only if it actually loaded.
 - **Files read.** An allowlist, each opened through a guarded handle that re-checks
   the real path: the run (cap 256 MiB), `<run>.marks` (else `<name>.marks`),
   `meta.txt`, `badging.txt`, `noise-profile.json` in the three folders, and the
