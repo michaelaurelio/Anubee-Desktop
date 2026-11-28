@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, symlinkSync, readFileSync, realpathSync, truncateSync } from 'node:fs'
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, symlinkSync, readFileSync, realpathSync, truncateSync, renameSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import * as realFs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -55,17 +55,20 @@ describe('readModRun', () => {
     const rl = realpathSync(lab)
     const rp = (d: string): [string, string] => ['realpath', d]
     const op = (f: string): [string, string] => ['open', f]
-    expect(calls).toEqual([
-      rp(r), op(join(r, 'run.jsonl')),
+    // each open is followed by a readlink of its own descriptor
+    const seen = calls.map(([m, x]): [string, string] => [m, m === 'readlink' ? x.replace(/\d+$/, 'N') : x])
+    const rl_ = (): [string, string] => ['readlink', '/proc/self/fd/N']
+    expect(seen).toEqual([
+      rp(r), op(join(r, 'run.jsonl')), rl_(),
       rp(r), // the run folder, for its sidecars
-      rp(r), op(join(r, 'run.jsonl.marks')),
-      rp(r), op(join(r, 'meta.txt')),
-      rp(r), op(join(r, 'badging.txt')),
+      rp(r), op(join(r, 'run.jsonl.marks')), rl_(),
+      rp(r), op(join(r, 'meta.txt')), rl_(),
+      rp(r), op(join(r, 'badging.txt')), rl_(),
       rp(r), op(join(r, 'noise-profile.json')),
       rp(join(rl, 'runs')), op(join(rl, 'runs', 'noise-profile.json')),
-      rp(rl), op(join(rl, 'noise-profile.json')),
+      rp(rl), op(join(rl, 'noise-profile.json')), rl_(),
     ])
-    for (const [m] of calls) expect(['realpath', 'open']).toContain(m)
+    for (const [m] of calls) expect(['realpath', 'open', 'readlink']).toContain(m)
     for (const [, x] of calls) expect(x.toLowerCase()).not.toContain('payloads')
   })
 
@@ -189,6 +192,39 @@ describe('readModRun', () => {
       writeFileSync(join(lab, 'Payloads', 'x.jsonl'), '{"type":"net"}\n')
       await expect(readModRun(join(lab, 'Payloads', 'x.jsonl'), {})).rejects.toThrow()
     })
+    it('skips a deeply nested noise profile, next to the run and as chosen, and the payload still clones', async () => {
+      const deep = '{"a":'.repeat(500_000) + '1' + '}'.repeat(500_000)
+      writeFileSync(join(run, 'noise-profile.json'), deep)
+      const chosen = join(lab, 'deep.json')
+      writeFileSync(chosen, deep)
+      const p = await readModRun(jsonl, { chosen })
+      expect(p.profileSource).toBe('lab folder')
+      expect(p.notes).toContain('deep.json is not valid JSON; skipped')
+      expect(p.notes).toContain('noise-profile.json is not valid JSON; skipped')
+      expect(() => structuredClone(p)).not.toThrow()
+    })
+    it('refuses a file whose ancestor was swapped for a link after the path was resolved', async () => {
+      const a = join(lab, 'a')
+      mkdirSync(a)
+      writeFileSync(join(a, 'run.jsonl'), '{"type":"net"}\n')
+      writeFileSync(join(a, 'meta.txt'), readFileSync(join(FIX, 'meta-basic.txt')))
+      writeFileSync(join(run, 'payloads', 'meta.txt'), readFileSync(join(FIX, 'meta-basic.txt')))
+      const fs = {
+        realpath: realFs.realpath,
+        open: async (p: string, f: number) => {
+          if (p.endsWith('meta.txt') && !symlinkDone.v) {
+            symlinkDone.v = true
+            renameSync(a, a + '_old')
+            symlinkSync(join(run, 'payloads'), a)
+          }
+          return realFs.open(p, f)
+        },
+      }
+      const symlinkDone = { v: false }
+      const p = await readModRun(join(a, 'run.jsonl'), { fs: fs as any })
+      expect(p.meta).toBeNull()
+      expect(p.notes).toContain('meta.txt is inside a payloads folder; not read')
+    })
     it('skips absurdly nested lines so the payload can cross IPC', async () => {
       writeFileSync(jsonl, '{"type":"net"}\n' + '['.repeat(200_000) + ']'.repeat(200_000) + '\n{"a":' .repeat(1) + '{"a":'.repeat(300) + '1' + '}'.repeat(300) + '}\n')
       const p = await readModRun(jsonl, {})
@@ -217,9 +253,9 @@ describe('readModRun', () => {
       expect(p.records.map((r: any) => r.n)).toEqual([1, 2, 3])
       expect(p.skippedLines).toBe(0)
     })
-    it('throws a clear error for a run over 512 MiB', async () => {
-      truncateSync(jsonl, 513 * 1024 * 1024)
-      await expect(readModRun(jsonl, {})).rejects.toThrow("This run file is larger than 512 MiB; the Run tab can't open it yet")
+    it('throws a clear error for a run over 256 MiB', async () => {
+      truncateSync(jsonl, 257 * 1024 * 1024)
+      await expect(readModRun(jsonl, {})).rejects.toThrow("This run file is larger than 256 MiB; the Run tab can't open it yet")
     })
     it('refuses a FIFO as a sidecar without blocking', async () => {
       rmSync(join(run, 'meta.txt'))

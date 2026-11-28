@@ -8,6 +8,7 @@ import { constants } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 
 export interface FileHandleLike {
+  fd?: number
   stat(): Promise<{ isFile(): boolean; size: number }>
   read(buf: Buffer, off: number, len: number, pos: number): Promise<{ bytesRead: number }>
   close(): Promise<void>
@@ -15,6 +16,7 @@ export interface FileHandleLike {
 export interface FsLike {
   realpath(p: string): Promise<string>
   open(p: string, flags: number): Promise<FileHandleLike>
+  readlink?(p: string): Promise<string>
 }
 export const nodeFsLike: FsLike = nodeFs as unknown as FsLike
 
@@ -37,6 +39,12 @@ async function readSafe(fs: FsLike, p: string, max: number, mode: 'cap' | 'prefi
     return { ok: false, why: c === 'ENOENT' || c === 'ENOTDIR' ? 'absent' : c === 'ELOOP' ? 'link' : 'error' }
   }
   try {
+    // Linux: where the handle really points, in case an ancestor was swapped for a link after realpath.
+    if (process.platform === 'linux' && fh.fd !== undefined) {
+      let now: string | null = null
+      try { now = await (fs.readlink ?? nodeFs.readlink)(`/proc/self/fd/${fh.fd}`) } catch { /* no /proc: skip */ }
+      if (now !== null && inPayloads(now)) return { ok: false, why: 'blocked' }
+    }
     const st = await fh.stat()
     if (!st.isFile()) return { ok: false, why: 'notfile' }
     if (mode === 'cap' && st.size > max) return { ok: false, why: 'toobig' }

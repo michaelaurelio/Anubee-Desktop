@@ -13,7 +13,7 @@ import type { ModRunPayload, ModProfileSource } from '../shared/mod-run-types'
 export type { FsLike }
 
 const CAP = 4 * 1024 * 1024
-const RUN_CAP = 512 * 1024 * 1024
+const RUN_CAP = 256 * 1024 * 1024
 const PROFILE = 'noise-profile.json'
 const MAX_DEPTH = 256
 
@@ -70,7 +70,7 @@ export async function readModRun(
 
   const run = await readCapped(fs, runPath, RUN_CAP)
   if (!run.ok) {
-    if (run.why === 'toobig') throw new Error("This run file is larger than 512 MiB; the Run tab can't open it yet")
+    if (run.why === 'toobig') throw new Error("This run file is larger than 256 MiB; the Run tab can't open it yet")
     throw new Error(`The run file cannot be read (${run.why})`)
   }
   const raw = run.buf
@@ -107,7 +107,8 @@ export async function readModRun(
     const b = await load(p, basename(p), absentNote)
     if (!b) return null
     try {
-      const j: unknown = JSON.parse(decode(b))
+      const text = decode(b)
+      const j: unknown = tooDeep(text) ? null : JSON.parse(text)
       if (j !== null && typeof j === 'object' && !Array.isArray(j)) return j as object
     } catch { /* fall through to the note */ }
     notes.push(`${basename(p)} is not valid JSON; skipped`)
