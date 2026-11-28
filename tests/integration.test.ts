@@ -12,8 +12,8 @@ import type { Rule } from '../src/shared/rasp-heuristics'
 import type { SyscallEvent, FuncEvent } from '@shared/events'
 
 // oracle.jsonl is the tiny deterministic fixture these exact-value assertions pin
-// to. detector_snap.jsonl is a real dev.anubee.detector capture (see REAL_FIXTURE)
-// used by the screenshot harness and the real-data smoke below; it is too
+// to. detector_snap.jsonl is a real dev.anubee.detector capture (see REAL_FIXTURE;
+// chipset-vendor library and property names are neutralised) used by the screenshot harness and the real-data smoke below; it is too
 // large/nondeterministic to assert exact ids/counts against.
 const FIXTURE = resolve(__dirname, 'fixtures/oracle.jsonl')
 const REAL_FIXTURE = resolve(__dirname, 'fixtures/detector_snap.jsonl')
