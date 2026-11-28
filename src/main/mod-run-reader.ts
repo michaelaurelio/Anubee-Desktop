@@ -1,20 +1,21 @@
-// Reads one mod run folder. It opens only the files named below, each after an
-// lstat, and never lists a directory, so nothing under payloads/ is reachable:
+// Reads one mod run folder. It opens only the files named below, each through
+// a guarded handle (see safe-file.ts), and never lists a directory, so nothing
+// under payloads/ is reachable:
 //   the run file; beside it <run>.marks (else <name>.marks), meta.txt,
 //   badging.txt, noise-profile.json; noise-profile.json in the parent and
 //   grandparent folders; and the chosen / remembered profile path.
-import * as nodeFs from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { modViewModel } from './mod-view-model'
+import { nodeFsLike, readCapped } from '../shared/safe-file'
+import type { FsLike, Refusal } from '../shared/safe-file'
 import type { ModRunPayload, ModProfileSource } from '../shared/mod-run-types'
 
-export interface FsLike {
-  lstat(p: string): Promise<{ isFile(): boolean; isSymbolicLink(): boolean; size: number }>
-  readFile(p: string): Promise<Buffer>
-}
+export type { FsLike }
 
 const CAP = 4 * 1024 * 1024
+const RUN_CAP = 512 * 1024 * 1024
 const PROFILE = 'noise-profile.json'
+const MAX_DEPTH = 256
 
 const decode = (b: Buffer): string => new TextDecoder('utf-8', { fatal: false }).decode(b) // strips a leading BOM
 
@@ -23,54 +24,63 @@ const wf = (s: string): string => (s as string & { toWellFormed(): string }).toW
 
 const hasLoneSurrogate = /\\u[dD][89a-fA-F]/
 
+// Bracket nesting deeper than MAX_DEPTH (outside strings) is refused before parsing.
+function tooDeep(line: string): boolean {
+  let d = 0
+  let inStr = false
+  for (let i = 0; i < line.length; i++) {
+    const c = line.charCodeAt(i)
+    if (inStr) {
+      if (c === 92) i++
+      else if (c === 34) inStr = false
+    } else if (c === 34) inStr = true
+    else if (c === 91 || c === 123) { if (++d > MAX_DEPTH) return true }
+    else if (c === 93 || c === 125) d--
+  }
+  return false
+}
+
+// Own keys only: a "__proto__" key stays an own data property, never the prototype.
 function wellFormed(v: unknown): unknown {
   if (typeof v === 'string') return wf(v)
   if (Array.isArray(v)) return v.map(wellFormed)
-  if (v && typeof v === 'object') {
-    const o: Record<string, unknown> = {}
-    for (const [k, x] of Object.entries(v)) o[wf(k)] = wellFormed(x)
-    return o
-  }
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [wf(k), wellFormed(x)]))
   return v
+}
+
+const REFUSAL: Record<Refusal, string> = {
+  absent: '', link: 'is a link; not read', notfile: 'is not a regular file; not read',
+  toobig: 'is over 4 MiB; not read', blocked: 'is inside a payloads folder; not read', error: 'could not be read',
 }
 
 export async function readModRun(
   runPath: string,
   opts: { remembered?: string | null; chosen?: string | null; fs?: FsLike },
 ): Promise<ModRunPayload> {
-  const fs: FsLike = opts.fs ?? nodeFs
+  const fs: FsLike = opts.fs ?? nodeFsLike
   const notes: string[] = []
-  const guard = (p: string): void => {
-    if (p.split(/[\\/]/).includes('payloads')) throw new Error('refusing a path inside a payloads folder')
+
+  // Reads a capped file; null (plus a note when there is something to say) if unusable.
+  const load = async (p: string, label: string, absentNote?: string): Promise<Buffer | null> => {
+    const r = await readCapped(fs, p, CAP)
+    if (r.ok) return r.buf
+    if (r.why === 'absent') { if (absentNote) notes.push(absentNote) } else notes.push(`${label} ${REFUSAL[r.why]}`)
+    return null
   }
 
-  // Reads a file after lstat; null (plus a note when there is something to say) if unusable.
-  const load = async (p: string, label: string, absentNote?: string, cap?: number): Promise<Buffer | null> => {
-    guard(p)
-    let st
-    try { st = await fs.lstat(p) } catch {
-      if (absentNote) notes.push(absentNote)
-      return null
-    }
-    if (st.isSymbolicLink()) { notes.push(`${label} is a link; not read`); return null }
-    if (!st.isFile()) { notes.push(`${label} is not a regular file; not read`); return null }
-    if (cap !== undefined && st.size > cap) { notes.push(`${label} is over 4 MiB; not read`); return null }
-    try { return await fs.readFile(p) } catch {
-      notes.push(`${label} could not be read`)
-      return null
-    }
+  const run = await readCapped(fs, runPath, RUN_CAP)
+  if (!run.ok) {
+    if (run.why === 'toobig') throw new Error("This run file is larger than 512 MiB; the Run tab can't open it yet")
+    throw new Error(`The run file cannot be read (${run.why})`)
   }
-
-  guard(runPath)
-  const st = await fs.lstat(runPath)
-  if (st.isSymbolicLink() || !st.isFile()) throw new Error('the run is not a regular file')
-  const raw = await fs.readFile(runPath)
+  const raw = run.buf
 
   const records: object[] = []
   let skippedLines = 0
-  for (const line of decode(raw).split('\n')) {
+  for (const line of decode(raw).split(/\r\n|\r|\n/)) {
     if (line.trim() === '') continue
     try {
+      if (tooDeep(line)) { skippedLines++; continue }
       let o: unknown = JSON.parse(line)
       if (o === null || typeof o !== 'object' || Array.isArray(o)) { skippedLines++; continue }
       if (hasLoneSurrogate.test(line)) o = wellFormed(o)
@@ -78,11 +88,11 @@ export async function readModRun(
     } catch { skippedLines++ }
   }
 
-  const dir = dirname(runPath)
+  const dir = join(await fs.realpath(dirname(runPath)))
   const name = basename(runPath)
   const sidecarsFound: string[] = []
   const sidecar = async (file: string): Promise<string | null> => {
-    const b = await load(join(dir, file), file, undefined, CAP)
+    const b = await load(join(dir, file), file)
     if (!b) return null
     sidecarsFound.push(file)
     return decode(b)
@@ -94,7 +104,7 @@ export async function readModRun(
   const badgingText = await sidecar('badging.txt')
 
   const tryProfile = async (p: string, absentNote?: string): Promise<object | null> => {
-    const b = await load(p, basename(p), absentNote, CAP)
+    const b = await load(p, basename(p), absentNote)
     if (!b) return null
     try {
       const j: unknown = JSON.parse(decode(b))

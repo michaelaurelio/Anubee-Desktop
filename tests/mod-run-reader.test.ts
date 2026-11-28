@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, symlinkSync, readFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, symlinkSync, readFileSync, realpathSync, truncateSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import * as realFs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -23,22 +24,22 @@ beforeEach(() => {
 })
 afterEach(() => { rmSync(lab, { recursive: true, force: true }) })
 
-const spyFs = (): { fs: typeof realFs; paths: string[] } => {
-  const paths: string[] = []
+const spyFs = (): { fs: any; calls: Array<[string, string]> } => {
+  const calls: Array<[string, string]> = []
   const fs = new Proxy(realFs, {
     get(t, k) {
       const v = (t as any)[k]
       return typeof v === 'function'
-        ? (...a: any[]) => { for (const x of a) if (typeof x === 'string') paths.push(x); return v.apply(t, a) }
+        ? (...a: any[]) => { calls.push([String(k), typeof a[0] === 'string' ? a[0] : '']); return v.apply(t, a) }
         : v
     },
   })
-  return { fs, paths }
+  return { fs, calls }
 }
 
 describe('readModRun', () => {
   it('reads the run, sidecars and the lab profile, never touching payloads', async () => {
-    const { fs, paths } = spyFs()
+    const { fs, calls } = spyFs()
     const p = await readModRun(jsonl, { fs })
     expect(p.runPath).toBe(jsonl)
     expect(p.records.length).toBeGreaterThan(0)
@@ -50,8 +51,22 @@ describe('readModRun', () => {
     expect(p.profilePath).toBe(join(lab, 'noise-profile.json'))
     expect((p.profile as any).version).toBe(1)
     expect(p.sidecarsFound).toEqual(['run.jsonl.marks', 'meta.txt', 'badging.txt'])
-    expect(paths.length).toBeGreaterThan(0)
-    for (const x of paths) expect(x).not.toContain('payloads')
+    const r = realpathSync(run)
+    const rl = realpathSync(lab)
+    const rp = (d: string): [string, string] => ['realpath', d]
+    const op = (f: string): [string, string] => ['open', f]
+    expect(calls).toEqual([
+      rp(r), op(join(r, 'run.jsonl')),
+      rp(r), // the run folder, for its sidecars
+      rp(r), op(join(r, 'run.jsonl.marks')),
+      rp(r), op(join(r, 'meta.txt')),
+      rp(r), op(join(r, 'badging.txt')),
+      rp(r), op(join(r, 'noise-profile.json')),
+      rp(join(rl, 'runs')), op(join(rl, 'runs', 'noise-profile.json')),
+      rp(rl), op(join(rl, 'noise-profile.json')),
+    ])
+    for (const [m] of calls) expect(['realpath', 'open']).toContain(m)
+    for (const [, x] of calls) expect(x.toLowerCase()).not.toContain('payloads')
   })
 
   it('refuses a symlinked meta.txt with a note', async () => {
@@ -151,5 +166,80 @@ describe('readModRun', () => {
     const link = join(lab, 'link.jsonl')
     symlinkSync(jsonl, link)
     await expect(readModRun(link, {})).rejects.toThrow()
+  })
+
+  describe('hardening', () => {
+    it('refuses a run reached through a symlinked parent that points into payloads', async () => {
+      writeFileSync(join(run, 'payloads', 'meta.txt'), 'x')
+      writeFileSync(join(run, 'payloads', 'x.jsonl'), '{"type":"net"}\n')
+      symlinkSync(join(run, 'payloads'), join(lab, 'alias'))
+      const { fs, calls } = spyFs()
+      await expect(readModRun(join(lab, 'alias', 'x.jsonl'), { fs })).rejects.toThrow()
+      expect(calls.filter(([m]) => m === 'open')).toEqual([])
+    })
+    it('refuses a chosen profile reached through such a link, with a note', async () => {
+      writeFileSync(join(run, 'payloads', 'p.json'), '{"version":1}')
+      symlinkSync(join(run, 'payloads'), join(lab, 'alias'))
+      const p = await readModRun(jsonl, { chosen: join(lab, 'alias', 'p.json') })
+      expect(p.profileSource).toBe('lab folder')
+      expect(p.notes).toContain('p.json is inside a payloads folder; not read')
+    })
+    it('matches payloads case-insensitively', async () => {
+      mkdirSync(join(lab, 'Payloads'))
+      writeFileSync(join(lab, 'Payloads', 'x.jsonl'), '{"type":"net"}\n')
+      await expect(readModRun(join(lab, 'Payloads', 'x.jsonl'), {})).rejects.toThrow()
+    })
+    it('skips absurdly nested lines so the payload can cross IPC', async () => {
+      writeFileSync(jsonl, '{"type":"net"}\n' + '['.repeat(200_000) + ']'.repeat(200_000) + '\n{"a":' .repeat(1) + '{"a":'.repeat(300) + '1' + '}'.repeat(300) + '}\n')
+      const p = await readModRun(jsonl, {})
+      expect(p.records).toHaveLength(1)
+      expect(p.skippedLines).toBe(2)
+      expect(() => structuredClone(p)).not.toThrow()
+    })
+    it('does not count brackets inside strings as nesting', async () => {
+      writeFileSync(jsonl, JSON.stringify({ type: 'net', s: '['.repeat(1000) }) + '\n')
+      expect((await readModRun(jsonl, {})).records).toHaveLength(1)
+    })
+    it('keeps __proto__ as an own key with no inherited property', async () => {
+      writeFileSync(jsonl,
+        '{"type":"net","__proto__":{"polluted":1}}\n{"type":"net","\\ud800":1,"__proto__":{"polluted":1}}\n')
+      const p = await readModRun(jsonl, {})
+      for (const r of p.records as any[]) {
+        expect(Object.getPrototypeOf(r)).toBe(Object.prototype)
+        expect(r.polluted).toBeUndefined()
+        expect(Object.keys(r)).toContain('__proto__')
+      }
+      expect(({} as any).polluted).toBeUndefined()
+    })
+    it('treats \\r\\n, bare \\r and \\n as line breaks', async () => {
+      writeFileSync(jsonl, '{"type":"net","n":1}\r{"type":"net","n":2}\r\n{"type":"net","n":3}\n')
+      const p = await readModRun(jsonl, {})
+      expect(p.records.map((r: any) => r.n)).toEqual([1, 2, 3])
+      expect(p.skippedLines).toBe(0)
+    })
+    it('throws a clear error for a run over 512 MiB', async () => {
+      truncateSync(jsonl, 513 * 1024 * 1024)
+      await expect(readModRun(jsonl, {})).rejects.toThrow("This run file is larger than 512 MiB; the Run tab can't open it yet")
+    })
+    it('refuses a FIFO as a sidecar without blocking', async () => {
+      rmSync(join(run, 'meta.txt'))
+      execFileSync('mkfifo', [join(run, 'meta.txt')])
+      const p = await readModRun(jsonl, {})
+      expect(p.meta).toBeNull()
+      expect(p.notes).toContain('meta.txt is not a regular file; not read')
+    })
+    it('stops reading a file that grew past the cap after it was stat-ed', async () => {
+      const fake = {
+        realpath: realFs.realpath,
+        open: async (p: string, f: number) => !p.endsWith('badging.txt') ? realFs.open(p, f) : ({
+          stat: async () => ({ isFile: () => true, size: 10 }),
+          read: async (b: Buffer, o: number, l: number) => { b.fill(97, o, o + l); return { bytesRead: l } },
+          close: async () => undefined,
+        }),
+      }
+      const p = await readModRun(jsonl, { fs: fake as any })
+      expect(p.badging).toBeNull()
+      expect(p.notes).toContain('badging.txt is over 4 MiB; not read')
+    })
   })
 })

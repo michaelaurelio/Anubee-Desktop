@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, openSync, writeSync, closeSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, openSync, writeSync, closeSync, mkdirSync, symlinkSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
@@ -50,5 +51,24 @@ describe('readHead', () => {
     writeFileSync(p, [...Array(10)].map(() => j({ type: 'net' })).join('\n') + '\n')
     expect(await readHead(p, 1_048_576, 3)).toHaveLength(3)
     expect(readFileSync(p).length).toBeGreaterThan(0)
+  })
+  it('refuses a FIFO without blocking, a link, and a payloads path', async () => {
+    const fifo = join(dir, 'f.jsonl')
+    execFileSync('mkfifo', [fifo])
+    await expect(readHead(fifo)).rejects.toThrow()
+    const real = join(dir, 'r.jsonl')
+    writeFileSync(real, '{"type":"net"}\n')
+    symlinkSync(real, join(dir, 'l.jsonl'))
+    await expect(readHead(join(dir, 'l.jsonl'))).rejects.toThrow()
+    mkdirSync(join(dir, 'Payloads'))
+    writeFileSync(join(dir, 'Payloads', 'x.jsonl'), '{"type":"net"}\n')
+    await expect(readHead(join(dir, 'Payloads', 'x.jsonl'))).rejects.toThrow()
+    symlinkSync(join(dir, 'Payloads'), join(dir, 'alias'))
+    await expect(readHead(join(dir, 'alias', 'x.jsonl'))).rejects.toThrow()
+  })
+  it('splits on bare CR as well', async () => {
+    const p = join(dir, 'cr.jsonl')
+    writeFileSync(p, '{"type":"net"}\r{"type":"net"}')
+    expect(await readHead(p)).toHaveLength(2)
   })
 })

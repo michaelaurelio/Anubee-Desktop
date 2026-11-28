@@ -1,5 +1,5 @@
 // Tell a mod run from a syscall/funcs run by looking only at the start of the file.
-import { open } from 'node:fs/promises'
+import { nodeFsLike, readPrefix } from './safe-file'
 
 const SYSCALL_TYPES = new Set(['syscall', 'call'])
 
@@ -17,22 +17,12 @@ export function isModRun(headLines: string[], modTypes: readonly string[]): bool
 }
 
 // Reads at most maxBytes from the start and returns at most maxLines complete
-// lines (a line cut off by the byte limit is dropped).
+// lines (a line cut off by the byte limit is dropped). Refuses links, non-files
+// and anything under a payloads folder.
 export async function readHead(path: string, maxBytes = 1_048_576, maxLines = 2000): Promise<string[]> {
-  const fh = await open(path, 'r')
-  try {
-    const buf = Buffer.alloc(maxBytes)
-    let n = 0
-    while (n < maxBytes) {
-      const { bytesRead } = await fh.read(buf, n, maxBytes - n, n)
-      if (bytesRead === 0) break
-      n += bytesRead
-    }
-    const atEof = n < maxBytes
-    const lines = new TextDecoder('utf-8').decode(buf.subarray(0, n)).split('\n')
-    if (!atEof) lines.pop()
-    return lines.map((l) => l.replace(/\r$/, '')).filter((l) => l !== '').slice(0, maxLines)
-  } finally {
-    await fh.close()
-  }
+  const r = await readPrefix(nodeFsLike, path, maxBytes)
+  if (!r.ok) throw new Error(r.why === 'blocked' ? 'refusing a path inside a payloads folder' : `cannot read the run head (${r.why})`)
+  const lines = new TextDecoder('utf-8').decode(r.buf).split(/\r\n|\r|\n/)
+  if (!r.eof) lines.pop()
+  return lines.filter((l) => l !== '').slice(0, maxLines)
 }
