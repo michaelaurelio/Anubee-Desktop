@@ -1,0 +1,29 @@
+{
+  "anubeeCommit": "a235ec7d2edb722ad2f609c1475258e330e9db1f",
+  "files": {
+    "model.js": "56a376fa7b8c42e3d0786b5e4aa8dfcce84ab00a1a0498b87a34f3de5c53253c",
+    "render.js": "497f5d6e8019eca3f4da2fc1a39b00b08a17315a0665f92c93ae533f41a687e2",
+    "templates.json": "adf12f88c07ec609da95c9725b70a66e058d6dce8bf0dc2c53b268123a1f415d",
+    "view.css": "1c7dbe541e343188e821a12bb6005520e765fefbf60a34918e7afdd7eb427a73"
+  },
+  "fixtures": {
+    "README.md": "c03035668449350a3744ea192beb79aaf6f91fb122c7550750e0a59ebee6bf37",
+    "badging-basic.expected.json": "7ae41469865d21ec0bfa64b23566148e434805d168224811ea6cf4225d258545",
+    "badging-basic.txt": "86b7a88a7e5ccdf838d97c5eccf050d2aada414b2522cfce4f1b9bbebb0cab10",
+    "badging-bom-old-form.expected.json": "2bcfe42f2439fb92a66e44420d62da4bf1ce053429c80572f8e0d78f5164fa7a",
+    "badging-bom-old-form.txt": "f909735d0fb2f1afb95b4ce20ed006322aca713ebbff12afcac5d67ec2a5fd48",
+    "degraded.jsonl": "d8a7cff2d18e10f61c7478cfba4fee5387299325c532745b55281f6ba054343e",
+    "expected-findings.json": "299086ba591fc547deed6a2d3c6bc4e5d2b0dbac8739c299dda5744391c21edf",
+    "fork-helper.jsonl": "da69e2a016f3492ea0956b82311c6a0d18dd777cfddcfc8ca527a99953ea34d3",
+    "meta-basic.expected.json": "f6bf398faa0355133e6ea9c58b5b6dac897aa5ddea6a14b4632ada273cc61094",
+    "meta-basic.txt": "28d58693a6683c3c857c5aac5e09358dee3490f3b1aa5a6c85d9eab68aaf4670",
+    "meta-malformed.expected.json": "4b7a300255181ed3da058c9d1d80d56378e85c4c35d31d426f13e1924f5bf425",
+    "meta-malformed.txt": "9a9f324829104768c6c52e81d17140a7137309d2d2fe0d7714689431a10b858d",
+    "meta-nofamily.expected.json": "92627c4d3dbb9c9f3c37e57f8f8f51e31b257fb0169d3f32b8ecce53d1c19383",
+    "meta-nofamily.txt": "9ae1e3620cec385039f27f2a1ac639f76515e037722b4b7ece5b4f75152dd397",
+    "no-marks.jsonl": "2f2fb79b1d676c3e77ad115fabb31c726bbfb3e941ca669f06a41a5ce630742d",
+    "profile.json": "b82c283b244b18bbbbbed71e4ca031fdfc3b854003fe1b13ed7c699428651382",
+    "sample-run.jsonl": "811173b9d839304eff4fb922c44f88a23175202ae71262bb5b44520f7c4eb649",
+    "sample-run.marks": "9dbe93e45a459589ed4164efed3719fe3234714911bb0fd67d83d133bee18f19"
+  }
+}

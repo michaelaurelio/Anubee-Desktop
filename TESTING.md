@@ -11,6 +11,13 @@ npm run build
 The DuckDB store and integration suites run the real DuckDB (no Electron). The
 schema-drift test reads `../Anubee` when present and skips cleanly when it is not.
 
+The mod-view drift test (`tests/mod-view-drift.test.ts`) always checks the
+vendored view files and fixtures against the sha256 hashes in
+`src/renderer/mod-view/VENDORED.json`, and, when `../Anubee/tools/mod-view`
+exists, that each is byte-identical to Anubee's copy. After an Anubee change to
+the view lands, re-vendor with `node scripts/vendor-mod-view.mjs [anubeeDir]`
+(default `../Anubee`) and commit the result; never edit the vendored files here.
+
 ## GUI screenshot review (giving the agent "eyes")
 
 The renderer is Electron + cytoscape, so unit tests can't see layout, overlap, or

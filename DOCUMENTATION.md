@@ -1835,3 +1835,16 @@ progress and completion or failure is never silent-and-blank:
   renderer's `selectRow` (`src/renderer/main.ts`) additionally guards graph
   loader clears with the existing `selEpoch` so a superseded selection never
   clears the loader out from under the selection that replaced it.
+
+## Vendored mod run view
+
+`src/renderer/mod-view/` holds Anubee's shared mod run view (`model.js`,
+`render.js`, `templates.json`, `view.css`), copied byte for byte from the
+sibling Anubee checkout's `tools/mod-view/` by `scripts/vendor-mod-view.mjs`.
+Its `testdata/` is copied to `tests/fixtures/mod-view/`. `VENDORED.json` records
+the Anubee commit and the sha256 of every vendored file and fixture;
+`tests/mod-view-drift.test.ts` fails if a copy is edited or drifts from the
+sibling. `model.js` and `render.js` attach `AnubeeModView` to `globalThis` when
+there is no `module` (the renderer) and use `module.exports` under Node. Git is
+told not to rewrite these files (`-text` in `.gitattributes`) because the
+fixtures carry BOM and CRLF bytes on purpose.
