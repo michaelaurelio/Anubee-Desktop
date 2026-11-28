@@ -6,12 +6,18 @@ import type { McpLogEntry } from '../main/mcp-log'
 import type { McpState } from '../main/mcp-control'
 import type { SyscallEvent, CoverageEvent, FuncEvent } from '@shared/events'
 import type { RendererView } from '@shared/view-snapshot'
+import type { ModRunPayload } from '@shared/mod-run-types'
 
 declare global {
   interface Window {
     anubee: {
-      openFile(): Promise<{ runId: number; eventCount: number; errors: number } | null>
+      openFile(): Promise<{ runId: number; eventCount: number; errors: number } | { kind: 'mod'; runPath: string } | { error: string } | null>
       openFileForCompare(): Promise<{ runId: number; eventCount: number; errors: number } | null>
+      onModRunLoaded(cb: (p: ModRunPayload) => void): void
+      onModRunError(cb: (message: string) => void): void
+      modRunChooseProfile(runPath: string): Promise<ModRunPayload | null>
+      modRunReload(runPath: string): Promise<ModRunPayload>
+      modRunOpenExternal(url: string): Promise<void>
       saveProject(runId: number, layout?: unknown): Promise<{ path?: string; canceled?: boolean; error?: string }>
       openProject(): Promise<{
         summary?: { runId: number; eventCount: number; errors: number; kinds: ('syscall' | 'funcs')[] }

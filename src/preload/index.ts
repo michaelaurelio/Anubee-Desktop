@@ -4,12 +4,20 @@ import type { Tag } from '@shared/project-store'
 import type { Rule, RuleScope } from '@shared/rasp-heuristics'
 import type { LibLine, Artifact, Modcmp } from '@shared/native-lib'
 import type { RendererView } from '@shared/view-snapshot'
+import type { ModRunPayload } from '@shared/mod-run-types'
 
 // The typed surface the renderer sees as `window.anubee`. Raw events never cross
 // this bridge except the single record fetched by id for the inspector.
 contextBridge.exposeInMainWorld('anubee', {
   openFile: () => ipcRenderer.invoke('trace:open'),
   openFileForCompare: () => ipcRenderer.invoke('trace:openCompare'),
+  onModRunLoaded: (cb: (p: ModRunPayload) => void) =>
+    ipcRenderer.on('modrun:loaded', (_e, p) => cb(p as ModRunPayload)),
+  onModRunError: (cb: (message: string) => void) =>
+    ipcRenderer.on('modrun:error', (_e, m) => cb(m as string)),
+  modRunChooseProfile: (runPath: string): Promise<ModRunPayload | null> => ipcRenderer.invoke('modrun:chooseProfile', runPath),
+  modRunReload: (runPath: string): Promise<ModRunPayload> => ipcRenderer.invoke('modrun:reload', runPath),
+  modRunOpenExternal: (url: string): Promise<void> => ipcRenderer.invoke('modrun:openExternal', url),
   saveProject: (runId: number, layout?: unknown) => ipcRenderer.invoke('project:save', runId, layout),
   openProject: () => ipcRenderer.invoke('project:open'),
   quit: () => ipcRenderer.invoke('app:quit'),

@@ -18,6 +18,14 @@ import { serializeSidecar } from '@shared/project-store'
 import { serializeProject, parseProject, type ProjectBundle } from '@shared/project-file'
 import type { RuleScope } from '@shared/rasp-heuristics'
 import type { DiffRow } from '@shared/diff'
+import { readHead, isModRun } from '@shared/mod-sniff'
+import { readModRun } from './mod-run-reader'
+import { ModProfileStore } from './mod-profile-store'
+import { modViewModel } from './mod-view-model'
+import { routePrimary, guardNonPrimary, isAttackUrl } from './mod-routing'
+import { installNavGuard } from './nav-guard'
+import { pathToFileURL } from 'node:url'
+import type { Summary, PrimaryResult } from './mod-routing'
 
 // --- feature 9: tracer control -------------------------------------------
 import { mkdirSync } from 'node:fs'
@@ -177,6 +185,8 @@ function createWindow(): void {
       contextIsolation: true,
     },
   })
+  installNavGuard(win.webContents, process.env.ELECTRON_RENDERER_URL
+    ?? pathToFileURL(resolve(__dirname, '../renderer/index.html')).href)
   if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else win.loadFile(resolve(__dirname, '../renderer/index.html'))
 
@@ -212,7 +222,9 @@ function createWindow(): void {
   // Open a run given on launch (ANUBEE_OPEN_FILE). Handy for CLI use and lets the
   // screenshot harness load a fixture without driving the native file dialog.
   const preload = process.env.ANUBEE_OPEN_FILE
-  if (preload) win.webContents.once('did-finish-load', () => void loadPath(preload))
+  if (preload) win.webContents.once('did-finish-load', () => void openPrimary(preload).then(r => {
+    if ('error' in r) send('modrun:error', r.error)
+  }))
 
   Menu.setApplicationMenu(null) // single in-app File▾ toolbar; no native menu bar
 }
@@ -262,16 +274,52 @@ function loadPath(path: string): Promise<{ runId: number; eventCount: number; er
   return ingestPath(path, true)
 }
 
-async function openViaDialog(
-  broadcast: boolean,
-): Promise<{ runId: number; eventCount: number; errors: number; kinds: ('syscall' | 'funcs')[] } | null> {
+let profileStore: ModProfileStore | null = null
+const modProfiles = (): ModProfileStore => (profileStore ??= new ModProfileStore(app.getPath('userData')))
+const sniff = {
+  readHead: (p: string) => readHead(p),
+  isModRun: (h: string[]) => isModRun(h, modViewModel.MOD_TYPES),
+}
+
+// Primary open: a mod run goes to the Run tab, anything else to the ingest.
+function openPrimary(path: string) {
+  return routePrimary(path, {
+    ...sniff,
+    readModRun,
+    rememberedProfile: () => modProfiles().get(),
+    sendLoaded: p => send('modrun:loaded', p),
+    ingest: p => ingestPath(p, true),
+  })
+}
+
+// Every other ingest entry point refuses a mod run (and any guarded path).
+async function loadIngestOnly(path: string, broadcast: boolean): Promise<Summary> {
+  const refusal = await guardNonPrimary(path, sniff)
+  if (refusal) throw new Error(refusal)
+  return ingestPath(path, broadcast)
+}
+
+async function openViaDialog(broadcast: boolean): Promise<PrimaryResult | null> {
   const r = await dialog.showOpenDialog(win, {
     filters: [{ name: 'Anubee JSONL', extensions: ['jsonl', 'json'] }],
     properties: ['openFile'],
   })
   if (r.canceled || !r.filePaths[0]) return null
-  return ingestPath(r.filePaths[0], broadcast)
+  if (broadcast) return openPrimary(r.filePaths[0])
+  return loadIngestOnly(r.filePaths[0], false) // a mod run or guarded path rejects; the caller's log shows the message
 }
+
+ipcMain.handle('modrun:chooseProfile', async (_e, runPath: string) => {
+  const r = await dialog.showOpenDialog(win, { filters: [{ name: 'Noise profile', extensions: ['json'] }], properties: ['openFile'] })
+  if (r.canceled || !r.filePaths[0]) return null
+  modProfiles().set(r.filePaths[0])
+  return readModRun(runPath, { chosen: r.filePaths[0] })
+})
+ipcMain.handle('modrun:reload', (_e, runPath: string) => readModRun(runPath, { remembered: modProfiles().get() }))
+ipcMain.handle('modrun:openExternal', async (_e, url: string) => {
+  if (!isAttackUrl(url)) throw new Error('Only https://attack.mitre.org links can be opened')
+  await shell.openExternal(url)
+})
 
 ipcMain.handle('tracer:config:get', () => loadConfig(app.getPath('userData')))
 ipcMain.handle('tracer:config:set', (_e, cfg: { anubeeBinary: string; specsDir: string }) => {
@@ -436,7 +484,7 @@ async function captureStart(capId: string, vals: Record<string, unknown>, timeou
       const hostPath = resolveSavePath(savePath, resolve(runsDir(), `anubee-${ts}.jsonl`))
       const pulled = await pullResult(adb, 'jsonl', jsonlPath, hostPath)
       if (pulled.hostPath) {
-        const summary = await loadPath(pulled.hostPath)
+        const summary = await loadIngestOnly(pulled.hostPath, true)
         runId = summary.runId
       }
     }
@@ -507,6 +555,8 @@ ipcMain.handle('project:open', async () => {
     runPath = rel.filePaths[0]
   }
   // seed the run's sidecar from the bundle, then ingest (broadcasts trace:loaded -> renderer applies tags)
+  const refusal = await guardNonPrimary(runPath, sniff)
+  if (refusal) return { error: refusal }
   writeFileSync(sidecarPath(runPath), serializeSidecar({ file: runPath, ingestedAt: b.savedAt }, b.tags, b.ruleOverrides, {}, b.dismissed))
   const summary = await loadPath(runPath)
   return { summary, layout: b.layout }
