@@ -22,7 +22,7 @@ import { readHead, isModRun } from '@shared/mod-sniff'
 import { readModRun } from './mod-run-reader'
 import { ModProfileStore } from './mod-profile-store'
 import { modViewModel } from './mod-view-model'
-import { routePrimary, guardNonPrimary, isAttackUrl } from './mod-routing'
+import { routePrimary, guardNonPrimary, ingestGuarded, ModRunGate, isAttackUrl } from './mod-routing'
 import { installNavGuard } from './nav-guard'
 import { pathToFileURL } from 'node:url'
 import type { Summary, PrimaryResult } from './mod-routing'
@@ -274,6 +274,7 @@ function loadPath(path: string): Promise<{ runId: number; eventCount: number; er
   return ingestPath(path, true)
 }
 
+const modGate = new ModRunGate()
 let profileStore: ModProfileStore | null = null
 const modProfiles = (): ModProfileStore => (profileStore ??= new ModProfileStore(app.getPath('userData')))
 const sniff = {
@@ -287,17 +288,15 @@ function openPrimary(path: string) {
     ...sniff,
     readModRun,
     rememberedProfile: () => modProfiles().get(),
+    markMod: p => modGate.remember(p),
     sendLoaded: p => send('modrun:loaded', p),
     ingest: p => ingestPath(p, true),
   })
 }
 
 // Every other ingest entry point refuses a mod run (and any guarded path).
-async function loadIngestOnly(path: string, broadcast: boolean): Promise<Summary> {
-  const refusal = await guardNonPrimary(path, sniff)
-  if (refusal) throw new Error(refusal)
-  return ingestPath(path, broadcast)
-}
+const loadIngestOnly = (path: string, broadcast: boolean): Promise<Summary> =>
+  ingestGuarded(path, broadcast, sniff, ingestPath)
 
 async function openViaDialog(broadcast: boolean): Promise<PrimaryResult | null> {
   const r = await dialog.showOpenDialog(win, {
@@ -310,15 +309,19 @@ async function openViaDialog(broadcast: boolean): Promise<PrimaryResult | null> 
 }
 
 ipcMain.handle('modrun:chooseProfile', async (_e, runPath: string) => {
+  await modGate.verify(runPath, sniff)
   const r = await dialog.showOpenDialog(win, { filters: [{ name: 'Noise profile', extensions: ['json'] }], properties: ['openFile'] })
   if (r.canceled || !r.filePaths[0]) return null
   modProfiles().set(r.filePaths[0])
   return readModRun(runPath, { chosen: r.filePaths[0] })
 })
-ipcMain.handle('modrun:reload', (_e, runPath: string) => readModRun(runPath, { remembered: modProfiles().get() }))
+ipcMain.handle('modrun:reload', async (_e, runPath: string) => {
+  await modGate.verify(runPath, sniff)
+  return readModRun(runPath, { remembered: modProfiles().get() })
+})
 ipcMain.handle('modrun:openExternal', async (_e, url: string) => {
   if (!isAttackUrl(url)) throw new Error('Only https://attack.mitre.org links can be opened')
-  await shell.openExternal(url)
+  await shell.openExternal(new URL(url).href)
 })
 
 ipcMain.handle('tracer:config:get', () => loadConfig(app.getPath('userData')))
@@ -573,7 +576,7 @@ ipcMain.on('app:closeResponse', (_e, action: 'close' | 'cancel') => {
 ipcMain.on('app:requestClose', () => { win.close() })
 const commands = buildCommands({
   store, runFileOf, userDataDir: () => app.getPath('userData'),
-  loadPath: ingestPath,
+  loadPath: loadIngestOnly,
   view: () => viewRequester.request(),
   device: {
     preflight: devicePreflight, start: captureStart, stop: captureStop,

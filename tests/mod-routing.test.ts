@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { routePrimary, guardNonPrimary, isAttackUrl, MOD_RUN_REFUSAL } from '../src/main/mod-routing'
+import { routePrimary, guardNonPrimary, isAttackUrl, MOD_RUN_REFUSAL, ModRunGate, ingestGuarded } from '../src/main/mod-routing'
 
 const payload = { runPath: '/r/run.jsonl' } as never
 
@@ -10,22 +10,24 @@ function deps(mod: boolean, headErr?: Error) {
     readModRun: vi.fn(async () => payload),
     rememberedProfile: vi.fn(() => '/p.json'),
     sendLoaded: vi.fn(),
+    markMod: vi.fn(),
     ingest: vi.fn(async () => ({ runId: 1, eventCount: 2, errors: 0, kinds: ['syscall'] as ('syscall')[] })),
-    // must never be touched by the mod route
-    sidecar: vi.fn(), calibrate: vi.fn(),
   }
 }
 
 describe('routePrimary', () => {
   it('mod run: reads it, sends modrun:loaded, never ingests', async () => {
     const d = deps(true)
-    const r = await routePrimary('/r/run.jsonl', d)
+    // Structural: the mod route may only reach these deps; any other key
+    // (ingest, and so the sidecar/calibration behind it) throws.
+    const allowed = new Set(['readHead', 'isModRun', 'readModRun', 'rememberedProfile', 'sendLoaded', 'markMod'])
+    const strict = new Proxy(d, { get: (t, k) => { if (!allowed.has(String(k))) throw new Error('touched ' + String(k)); return (t as never)[k] } })
+    const r = await routePrimary('/r/run.jsonl', strict)
+    expect(d.markMod).toHaveBeenCalledWith('/r/run.jsonl')
     expect(r).toEqual({ kind: 'mod', runPath: '/r/run.jsonl' })
     expect(d.readModRun).toHaveBeenCalledWith('/r/run.jsonl', { remembered: '/p.json' })
     expect(d.sendLoaded).toHaveBeenCalledWith(payload)
     expect(d.ingest).not.toHaveBeenCalled()
-    expect(d.sidecar).not.toHaveBeenCalled()
-    expect(d.calibrate).not.toHaveBeenCalled()
   })
   it('syscall run: ingests unchanged and returns the summary', async () => {
     const d = deps(false)
@@ -68,7 +70,13 @@ describe('guardNonPrimary', () => {
 describe('isAttackUrl', () => {
   it.each([
     ['https://attack.mitre.org/techniques/T1055/', true],
-    ['https://attack.mitre.org', true],
+    ['https://attack.mitre.org', false], // href would add a slash: raw string must equal href
+    ['https://attack.mitre.org\\@evil.com/', false],
+    ['https:attack.mitre.org/x', false],
+    ['https://attack.mitre.org/x\ny', false],
+    ['https://attack.mitre.org/x\ty', false],
+    ['https://attack.mitre.org/x y', false],
+    ['\nhttps://attack.mitre.org/x', false],
     ['http://attack.mitre.org/x', false],
     ['https://attack.mitre.org.evil.com/', false],
     ['https://attack.mitre.org@evil.com/', false],
@@ -79,4 +87,41 @@ describe('isAttackUrl', () => {
     ['nonsense', false],
   ])('%s -> %s', (u, ok) => { expect(isAttackUrl(u)).toBe(ok) })
   it('rejects non-strings', () => { expect(isAttackUrl(undefined as never)).toBe(false) })
+})
+
+describe('ModRunGate', () => {
+  it('rejects a never-opened path and does not read it', async () => {
+    const d = deps(true); const g = new ModRunGate()
+    await expect(g.verify('/etc/passwd', d)).rejects.toThrow('not an open mod run')
+    expect(d.readHead).not.toHaveBeenCalled()
+  })
+  it('rejects a path that was opened as a syscall run (never marked)', async () => {
+    const d = deps(false); const g = new ModRunGate()
+    await routePrimary('/r/s.jsonl', { ...d, markMod: p => g.remember(p) })
+    await expect(g.verify('/r/s.jsonl', d)).rejects.toThrow('not an open mod run')
+  })
+  it('accepts the opened mod run, and re-sniffs it', async () => {
+    const d = deps(true); const g = new ModRunGate()
+    await routePrimary('/r/run.jsonl', { ...d, markMod: p => g.remember(p) })
+    await expect(g.verify('/r/run.jsonl', d)).resolves.toBeUndefined()
+    expect(d.readHead).toHaveBeenCalledWith('/r/run.jsonl')
+    await expect(g.verify('/r/other.jsonl', d)).rejects.toThrow()
+  })
+  it('rejects when the file no longer sniffs as a mod run', async () => {
+    const g = new ModRunGate(); g.remember('/r/run.jsonl')
+    await expect(g.verify('/r/run.jsonl', deps(false))).rejects.toThrow('not an open mod run')
+  })
+})
+
+describe('ingestGuarded (MCP loadByPath / loadCompareByPath)', () => {
+  it('rejects a mod run with the refusal text and never ingests', async () => {
+    const d = deps(true)
+    await expect(ingestGuarded('/r/run.jsonl', true, d, d.ingest)).rejects.toThrow(MOD_RUN_REFUSAL)
+    expect(d.ingest).not.toHaveBeenCalled()
+  })
+  it('ingests a non-mod run', async () => {
+    const d = deps(false)
+    await ingestGuarded('/r/s.jsonl', false, d, d.ingest)
+    expect(d.ingest).toHaveBeenCalled()
+  })
 })

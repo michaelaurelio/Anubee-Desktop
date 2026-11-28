@@ -14,6 +14,7 @@ export interface PrimaryDeps extends SniffDeps {
   readModRun(path: string, opts: { remembered: string | null }): Promise<ModRunPayload>
   rememberedProfile(): string | null
   sendLoaded(p: ModRunPayload): void
+  markMod(path: string): void
   ingest(path: string): Promise<Summary>
 }
 
@@ -29,6 +30,7 @@ export async function routePrimary(path: string, d: PrimaryDeps): Promise<Primar
   if (!mod) return d.ingest(path)
   try {
     const payload = await d.readModRun(path, { remembered: d.rememberedProfile() })
+    d.markMod(path)
     d.sendLoaded(payload)
     return { kind: 'mod', runPath: path }
   } catch (e) {
@@ -46,12 +48,36 @@ export async function guardNonPrimary(path: string, d: SniffDeps): Promise<strin
   }
 }
 
-// Only https://attack.mitre.org (default port, no credentials).
+// Main only reads the mod run it routed itself; a renderer-supplied path for
+// reload/chooseProfile must be that run, and must still sniff as a mod run.
+export class ModRunGate {
+  private current: string | null = null
+  remember(path: string): void { this.current = path }
+  async verify(path: string, d: SniffDeps): Promise<void> {
+    if (this.current === null || path !== this.current) throw new Error('not an open mod run')
+    let ok = false
+    try { ok = d.isModRun(await d.readHead(path)) } catch { ok = false }
+    if (!ok) throw new Error('not an open mod run')
+  }
+}
+
+// Ingest entry points other than the primary open (compare, MCP loads, capture).
+export async function ingestGuarded(
+  path: string, broadcast: boolean, d: SniffDeps,
+  ingest: (path: string, broadcast: boolean) => Promise<Summary>,
+): Promise<Summary> {
+  const refusal = await guardNonPrimary(path, d)
+  if (refusal) throw new Error(refusal)
+  return ingest(path, broadcast)
+}
+
+// Only https://attack.mitre.org. The raw string must equal the parsed href, so
+// backslash, missing-slash, whitespace/control-character forms are all refused.
 export function isAttackUrl(url: unknown): boolean {
   if (typeof url !== 'string') return false
   try {
     const u = new URL(url)
-    return u.protocol === 'https:' && u.origin === 'https://attack.mitre.org' && !u.username && !u.password
+    return u.href === url && u.protocol === 'https:' && u.origin === 'https://attack.mitre.org' && !u.username && !u.password
   } catch {
     return false
   }

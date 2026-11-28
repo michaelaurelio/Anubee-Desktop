@@ -31,6 +31,11 @@ describe('installNavGuard', () => {
     expect(f.nav('will-navigate', APP)).toBe(false)
     expect(f.nav('will-navigate', APP + '#tab')).toBe(false)
   })
+  it('blocks subframe navigation to non-app URLs', () => {
+    const f = fake(); installNavGuard(f.wc as never, APP)
+    expect(f.nav('will-frame-navigate', 'https://evil.example/')).toBe(true)
+    expect(f.nav('will-frame-navigate', APP)).toBe(false)
+  })
   it('guards redirects too', () => {
     const f = fake(); installNavGuard(f.wc as never, APP)
     expect(f.nav('will-redirect', 'https://evil.example/')).toBe(true)
@@ -45,6 +50,14 @@ describe('isAllowedNavigation', () => {
     expect(isAllowedNavigation('http://localhost:5173.evil.com/', dev)).toBe(false)
     expect(isAllowedNavigation('http://localhost:5174/', dev)).toBe(false)
     expect(isAllowedNavigation('http://localhost:5173/other', dev)).toBe(false)
+  })
+  it('file app URL: other page, query/hash on another path, UNC host, drive case', () => {
+    const app = 'file:///C:/app/out/renderer/index.html'
+    expect(isAllowedNavigation('file:///other/index.html', app)).toBe(false)
+    expect(isAllowedNavigation('file:///other/index.html?x=1#y', app)).toBe(false)
+    expect(isAllowedNavigation('file://evil/C:/app/out/renderer/index.html', app)).toBe(false)
+    expect(isAllowedNavigation('file:///c:/app/out/renderer/index.html', app)).toBe(false)
+    expect(isAllowedNavigation(app + '?x=1#y', app)).toBe(true)
   })
   it('rejects garbage', () => {
     expect(isAllowedNavigation('not a url', 'file:///a/index.html')).toBe(false)
