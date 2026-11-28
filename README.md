@@ -42,7 +42,8 @@ open as before.
   message pointing at Open JSONL.
 - **Defanging.** Hosts, IPs and URLs the sample contacted show defanged
   (`203.0.113[.]5`, `hxxp://...`) so they cannot be clicked by accident. Each
-  indicator has **Copy** (defanged) and **Copy raw**.
+  indicator has **Copy** (defanged); only indicators whose shown value differs
+  from the raw one (network values) also have **Copy raw**.
 - ATT&CK links open in your browser; the window never navigates to them.
 
 ## MCP server
