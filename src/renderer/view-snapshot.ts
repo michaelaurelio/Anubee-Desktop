@@ -6,7 +6,7 @@ import type { RendererView } from '@shared/view-snapshot'
 export interface ViewState {
   activeRunId?: number
   engine: 'syscall' | 'func'
-  view: 'graph' | 'flame' | 'libs'
+  view: 'graph' | 'flame' | 'libs' | 'run'
   runB?: number
   diffMode: 'all' | 'only-in-A' | 'only-in-B' | 'tagged'
   filter: Filter

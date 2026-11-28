@@ -1,0 +1,119 @@
+// Run tab: a mod run shown through the vendored Anubee view, in a shadow root.
+// Desktop's header sits outside the root and states only where the run and its
+// profile came from; every word inside the root comes from the vendored view.
+import modelSource from './mod-view/model.js?raw'
+import renderSource from './mod-view/render.js?raw'
+import viewCss from './mod-view/view.css?raw'
+import tlds from './mod-view/tlds.txt?raw'
+import templates from './mod-view/templates.json'
+import type { ModRunPayload } from '@shared/mod-run-types'
+
+interface ModView {
+  inferPackage(records: object[]): string | null
+  findings(records: object[], profile: object, pkg: string | null): { hidden: unknown }
+  buildView(input: object): object
+  renderView(view: object): string
+  wireView(root: ParentNode, opts: { copy?: (text: string) => Promise<void>; openLink?: (url: string) => void }): void
+}
+
+// The two vendored scripts are plain globals-and-module.exports files; run them
+// once against a private `window` so nothing leaks onto the page.
+function loadView(): ModView {
+  const fake: { AnubeeModView?: ModView } = {}
+  new Function('window', `${modelSource}\nwindow.AnubeeModView = AnubeeModView;\n${renderSource}`)(fake)
+  return fake.AnubeeModView as ModView
+}
+const V = loadView()
+
+export interface RunViewApi {
+  chooseProfile(runPath: string): Promise<ModRunPayload | null>
+  reload(runPath: string): Promise<ModRunPayload>
+  copy(text: string): Promise<void>
+  openExternal(url: string): Promise<void>
+  open(): void
+}
+
+export interface RunViewHandle {
+  show(payload: ModRunPayload): void
+  clear(): void
+}
+
+// Input as Anubee's build_html embeds it (plus the TLD list, which the page
+// build inlines separately and a bundled app has to hand in).
+export function buildInput(p: ModRunPayload): object {
+  const records = p.records
+  const profile = p.profile ?? {}
+  const pkg = V.inferPackage(records)
+  return {
+    records, pkg, marksText: p.marksText, profile, templates,
+    meta: p.meta, badging: p.badging, staticApk: null,
+    hidden: V.findings(records, profile, pkg).hidden, tlds,
+  }
+}
+
+const baseName = (p: string): string => p.split(/[\\/]/).pop() || p
+
+function button(act: string, label: string): HTMLButtonElement {
+  const b = document.createElement('button')
+  b.className = 'btn'; b.dataset.act = act; b.textContent = label
+  return b
+}
+function row(...parts: (string | HTMLElement)[]): HTMLElement {
+  const d = document.createElement('div'); d.className = 'run-row'
+  d.append(...parts)
+  return d
+}
+
+export function createRunView(host: HTMLElement, api: RunViewApi): RunViewHandle {
+  host.classList.add('run-view')
+  const empty = document.createElement('div'); empty.className = 'run-empty'
+  const msg = document.createElement('div'); msg.textContent = 'Open a mod run to see what the sample did.'
+  const openBtn = button('open', 'Open a mod run'); openBtn.classList.add('pri')
+  openBtn.onclick = () => api.open()
+  empty.append(msg, openBtn)
+  const hdr = document.createElement('div'); hdr.className = 'run-hdr'
+  const panel = document.createElement('div'); panel.className = 'run-panel'
+  host.replaceChildren(empty, hdr, panel)
+
+  const shadow = panel.attachShadow({ mode: 'open' })
+  const style = document.createElement('style'); style.textContent = viewCss
+  shadow.appendChild(style)
+  V.wireView(shadow, { copy: t => api.copy(t), openLink: u => { void api.openExternal(u).catch(() => {}) } })
+
+  function drawHeader(p: ModRunPayload): void {
+    const profile = document.createElement('span')
+    profile.textContent = `Profile: ${p.profilePath ?? 'none'} · ${p.profileSource}`
+    const change = button('profile', 'Change profile…')
+    const reload = button('reload', 'Reload')
+    const another = button('open', 'Open another run…')
+    const name = document.createElement('strong'); name.textContent = baseName(p.runPath)
+    const lines: HTMLElement[] = [
+      row(name, profile, change, reload, another),
+      row(`Found: ${p.sidecarsFound.length ? p.sidecarsFound.join(', ') : 'none'}`),
+    ]
+    if (p.skippedLines > 0) lines.push(row(`${p.skippedLines} lines skipped`))
+    for (const n of p.notes) lines.push(row(n))
+    hdr.replaceChildren(...lines)
+    change.onclick = () => { void api.chooseProfile(p.runPath).then(n => { if (n) show(n) }, () => {}) }
+    reload.onclick = () => { void api.reload(p.runPath).then(show, () => {}) }
+    another.onclick = () => api.open()
+  }
+
+  function show(p: ModRunPayload): void {
+    empty.hidden = true; hdr.hidden = false; panel.hidden = false
+    drawHeader(p)
+    for (const n of [...shadow.childNodes]) if (n !== style) n.remove()
+    const t = document.createElement('template')
+    t.innerHTML = V.renderView(V.buildView(buildInput(p)))
+    shadow.append(t.content)
+  }
+
+  function clear(): void {
+    for (const n of [...shadow.childNodes]) if (n !== style) n.remove()
+    hdr.replaceChildren()
+    empty.hidden = false; hdr.hidden = true; panel.hidden = true
+  }
+
+  clear()
+  return { show, clear }
+}

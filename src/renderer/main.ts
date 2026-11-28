@@ -47,6 +47,8 @@ import {
 } from '@shared/tracer-caps'
 import { showModal, closeModal, isModalOpen } from './modal'
 import { initLoadingUi, ingest, graph, errorToast } from './loading-ui'
+import { createRunView } from './run-view'
+import { reportOpenError, guardOpen } from './open-error'
 import { renderLogModal } from './log-view'
 import { logAppend } from './log-store'
 import { runLogged } from './run-logged'
@@ -174,7 +176,7 @@ let tags: Tag[] = []
 let dismissed: Dismissed[] = []
 let runB: number | undefined
 let diffMode: DiffMode = 'all'
-let currentView: 'graph' | 'flame' | 'libs' = 'graph'
+let currentView: 'graph' | 'flame' | 'libs' | 'run' = 'graph'
 // Unsaved-project-changes flag: set on any tag/dismiss/rule mutation, cleared
 // once Save project completes; drives the save-on-close confirmation.
 let dirty = false
@@ -411,24 +413,26 @@ async function refreshFlame(): Promise<void> {
   renderFlame(host, tree, rollup.truncated || tree.truncated, theme)
 }
 
-function showView(view: 'graph' | 'flame' | 'libs'): void {
+function showView(view: 'graph' | 'flame' | 'libs' | 'run'): void {
   currentView = view
   document.getElementById('cy')?.classList.toggle('hidden', view !== 'graph')
   document.getElementById('flame')?.classList.toggle('active', view === 'flame')
   document.getElementById('flame')?.classList.toggle('hidden', view !== 'flame')
   document.getElementById('libs')?.classList.toggle('hidden', view !== 'libs')
-  document.getElementById('cmdbar')?.classList.toggle('hidden', view === 'libs')
-  document.getElementById('main')?.classList.toggle('no-cmdbar', view === 'libs')
-  showTablePanel(view !== 'libs' && activeRunId !== undefined)
+  document.getElementById('run')?.classList.toggle('hidden', view !== 'run')
+  const sideless = view === 'libs' || view === 'run'
+  document.getElementById('cmdbar')?.classList.toggle('hidden', sideless)
+  document.getElementById('main')?.classList.toggle('no-cmdbar', sideless)
+  showTablePanel(!sideless && activeRunId !== undefined)
   // "Pick a row" prompt only makes sense with a run loaded and no row picked;
   // without a run the "No run loaded" empty-state owns the canvas (else both paint).
   document.getElementById('graph-empty')?.classList.toggle('hidden', view !== 'graph' || selectedRowId !== undefined || activeRunId === undefined)
   // "No run loaded" must not paint over the Libraries view - it needs no loaded
   // run (Live device capture works without one) and the overlay swallows clicks.
-  document.getElementById('empty-state')?.classList.toggle('hidden', view === 'libs' || activeRunId !== undefined)
+  document.getElementById('empty-state')?.classList.toggle('hidden', sideless || activeRunId !== undefined)
   if (view === 'flame') void refreshFlame()
   if (view === 'libs') libView.refresh()
-  for (const [id, v] of [['tab-graph', 'graph'], ['tab-flame', 'flame'], ['tab-libs', 'libs']] as const) {
+  for (const [id, v] of [['tab-graph', 'graph'], ['tab-flame', 'flame'], ['tab-libs', 'libs'], ['tab-run', 'run']] as const) {
     document.getElementById(id)?.classList.toggle('on', currentView === v)
   }
 }
@@ -632,6 +636,17 @@ const libView: LibViewApi = createLibView(document.getElementById('libs')!, {
   preflight: pkg => window.anubee.tracerPreflight(pkg),
   verify: (pid, bases) => window.anubee.verify(pid, bases),
 })
+
+const runView = createRunView(document.getElementById('run')!, {
+  chooseProfile: runPath => window.anubee.modRunChooseProfile(runPath),
+  reload: runPath => window.anubee.modRunReload(runPath),
+  copy: text => window.anubee.copyToClipboard(text),
+  openExternal: url => window.anubee.modRunOpenExternal(url),
+  open: () => { void window.anubee.openFile().then(r => { reportOpenError(r, errorToast) }, () => {}) },
+})
+// A mod run replaces whatever view was up; a failed read of one is toasted (no trace:fail for it).
+window.anubee.onModRunLoaded(p => { runView.show(p); showView('run') })
+window.anubee.onModRunError(message => errorToast(message))
 window.anubee.onLibMapped(l => libView.applyMapped(l))
 window.anubee.onLibUnmapped(l => libView.applyUnmapped(l))
 window.anubee.onLibStreamEnd(() => libView.streamEnded())
@@ -691,8 +706,9 @@ function wireLoadRunB(host: HTMLElement): void {
   document.getElementById('load-run-b')?.addEventListener('click', async () => {
     // Compare-load: ingests run B without the trace:loaded broadcast, so it never
     // steals activeRunId or repaints the primary panels with B's data.
-    const summary = await runLogged('compare', () => window.anubee.openFileForCompare(),
-      s => (s ? { level: s.errors > 0 ? 'warn' : 'success', message: `Compare loaded ${s.eventCount} events (${s.errors} parse errors)` } : null))
+    // A refused mod run or guarded file rejects (compare never broadcasts trace:fail), so toast it here.
+    const summary = await guardOpen(() => runLogged('compare', () => window.anubee.openFileForCompare(),
+      s => (s ? { level: s.errors > 0 ? 'warn' : 'success', message: `Compare loaded ${s.eventCount} events (${s.errors} parse errors)` } : null)), errorToast)
     if (summary) {
       runB = summary.runId
       addDiffModeField(host) // reveal the Mode filter now that a comparison exists
@@ -1216,6 +1232,7 @@ initLoadingUi()
 document.getElementById('tab-graph')?.addEventListener('click', () => showView('graph'))
 document.getElementById('tab-flame')?.addEventListener('click', () => showView('flame'))
 document.getElementById('tab-libs')?.addEventListener('click', () => showView('libs'))
+document.getElementById('tab-run')?.addEventListener('click', () => showView('run'))
 document.getElementById('rules-btn')?.addEventListener('click', () => {
   showModal({
     title: 'Rules',
@@ -1394,11 +1411,11 @@ document.getElementById('file-open')?.addEventListener('click', () => {
     // Failure UI is centralized in main's trace:fail -> onIngestFail; runLogged
     // still logs then rethrows, so terminate the promise to avoid an unhandled
     // rejection without double-toasting.
-    runBtn.onclick = () => void runLogged('open', () => window.anubee.openFile(), () => null).catch(() => {})
+    runBtn.onclick = () => void runLogged('open', () => window.anubee.openFile(), () => null).then(r => { reportOpenError(r, errorToast) }, () => {})
     const projBtn = modalMenuItem('open-project', 'i-package', 'Open project…')
     // Same as the run-open path: failure UI comes from main's trace:fail ->
     // onIngestFail, runLogged logs then rethrows, so terminate the promise.
-    projBtn.onclick = () => void runLogged('open-project', () => window.anubee.openProject(), () => null).catch(() => {})
+    projBtn.onclick = () => void runLogged('open-project', () => window.anubee.openProject(), () => null).then(r => { reportOpenError(r, errorToast) }, () => {})
     menu.append(runBtn, projBtn)
     host.appendChild(menu)
   }})
@@ -1505,7 +1522,7 @@ window.addEventListener('keydown', e => {
     e.preventDefault()
     // Failure UI is centralized in main's trace:fail -> onIngestFail; just
     // terminate the promise so a rejected open is not an unhandled rejection.
-    void window.anubee.openFile().catch(() => {})
+    void window.anubee.openFile().then(r => { reportOpenError(r, errorToast) }, () => {})
   }
 })
 

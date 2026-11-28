@@ -10,6 +10,7 @@ const webstorageOff = process.allowedNodeEnvironmentFlags.has('--no-experimental
   : []
 
 export default defineConfig({
-  test: { environment: 'node', include: ['tests/**/*.test.ts'], execArgv: webstorageOff },
+  // css: the vendored view.css is imported with ?raw; vitest otherwise blanks css modules.
+  test: { environment: 'node', include: ['tests/**/*.test.ts'], execArgv: webstorageOff, css: { include: [/mod-view\/view\.css/] } },
   resolve: { alias: { '@shared': resolve(__dirname, 'src/shared') } },
 })

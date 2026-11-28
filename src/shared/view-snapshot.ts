@@ -5,7 +5,7 @@ import type { Filter } from './filter'
 export interface RendererView {
   activeRunId: number | null
   engine: 'syscall' | 'func'
-  view: 'graph' | 'flame' | 'libs'
+  view: 'graph' | 'flame' | 'libs' | 'run'
   compare: { runId: number; diffMode: 'all' | 'only-in-A' | 'only-in-B' | 'tagged' } | null
   filter: Filter                      // filter the table shows: pass to query/count as-is
   filterText: string                  // the omni bar as typed; may hold edits not yet applied
