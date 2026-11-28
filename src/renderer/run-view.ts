@@ -35,7 +35,7 @@ export interface RunViewApi {
 }
 
 export interface RunViewHandle {
-  show(payload: ModRunPayload): void
+  show(payload: ModRunPayload): boolean
   clear(): void
 }
 
@@ -114,18 +114,29 @@ export function createRunView(host: HTMLElement, api: RunViewApi): RunViewHandle
     another.onclick = () => api.open()
   }
 
-  function show(p: ModRunPayload): void {
+  function show(p: ModRunPayload): boolean {
     epoch++
-    render(p)
+    return render(p)
   }
 
-  function render(p: ModRunPayload): void {
+  // The shared model throws on wrong-typed record fields; that must reach the
+  // user as a message, never escape into an IPC listener or a promise.
+  function render(p: ModRunPayload): boolean {
     empty.hidden = true; hdr.hidden = false; panel.hidden = false
     drawHeader(p)
     for (const n of [...shadow.childNodes]) if (n !== style) n.remove()
-    const t = document.createElement('template')
-    t.innerHTML = V.renderView(V.buildView(buildInput(p)))
-    shadow.append(t.content)
+    try {
+      const t = document.createElement('template')
+      t.innerHTML = V.renderView(V.buildView(buildInput(p)))
+      shadow.append(t.content)
+      return true
+    } catch (e) {
+      const message = `This run couldn't be shown: ${e instanceof Error ? e.message : String(e)}`
+      const d = document.createElement('div'); d.className = 'run-error'; d.textContent = message
+      shadow.append(d)
+      api.onError(message)
+      return false
+    }
   }
 
   function clear(): void {

@@ -6,12 +6,12 @@ export type AppView = 'graph' | 'flame' | 'libs' | 'run'
 
 export function wireModRun(
   bridge: { onModRunLoaded(cb: (p: ModRunPayload) => void): void; onModRunError(cb: (message: string) => void): void },
-  runView: { show(p: ModRunPayload): void },
+  runView: { show(p: ModRunPayload): unknown },
   showView: (v: AppView) => void,
   toast: (message: string) => void,
 ): void {
   // A mod run replaces whatever view was up; a failed read of one is toasted (no trace:fail for it).
-  bridge.onModRunLoaded(p => { runView.show(p); showView('run') })
+  bridge.onModRunLoaded(p => { try { runView.show(p) } finally { showView('run') } })
   bridge.onModRunError(message => toast(message))
 }
 

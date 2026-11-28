@@ -14,6 +14,12 @@ describe('wireModRun', () => {
     expect(show).toHaveBeenCalledWith({ runPath: '/r' })
     expect(showView).toHaveBeenCalledWith('run')
   })
+  it('switches to the Run view even when show throws', () => {
+    const { h, b } = bridge(); const showView = vi.fn()
+    wireModRun(b, { show: () => { throw new Error('boom') } }, showView, vi.fn())
+    expect(() => h.loaded!({ runPath: '/r' })).toThrow('boom')
+    expect(showView).toHaveBeenCalledWith('run')
+  })
   it('toasts a modrun:error and does not switch views', () => {
     const { h, b } = bridge(); const toast = vi.fn(); const showView = vi.fn()
     wireModRun(b, { show: vi.fn() }, showView, toast)

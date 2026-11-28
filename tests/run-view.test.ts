@@ -283,3 +283,37 @@ describe('run view theme', () => {
     expect(hostRule).not.toMatch(/--(surface|panel|text|border)\s*:\s*#/)
   })
 })
+
+describe('run view error boundary', () => {
+  const bad: Array<[string, object]> = [
+    ['execve with a string argv', { type: 'execve', argv: 'curl x' }],
+    ['net with a numeric dest', { type: 'net', dest: 5 }],
+    ['file_access with a numeric path', { type: 'file_access', path: 5 }],
+  ]
+  const withBad = (r: object): ModRunPayload => payload({ records: [...jsonl('sample-run.jsonl'), r] })
+
+  it.each(bad)('show() of %s reports a plain error and shows it in the panel', (_n, rec) => {
+    const { host, a, view, shadowOf } = make()
+    expect(() => view.show(withBad(rec))).not.toThrow()
+    expect(a.onError).toHaveBeenCalledTimes(1)
+    expect((a.onError as any).mock.calls[0][0]).toMatch(/^This run couldn't be shown: /)
+    expect(shadowOf().textContent).toContain("This run couldn't be shown")
+    expect(host.querySelector('.run-hdr')!.textContent).toContain('run.jsonl')
+  })
+
+  it.each(bad)('Reload answering with %s reports the error instead of throwing', async (_n, rec) => {
+    const { host, a, view } = make({ reload: vi.fn(async () => withBad(rec)) })
+    view.show(payload())
+    ;(host.querySelector('[data-act="reload"]') as HTMLElement).click()
+    await flush()
+    expect((a.onError as any).mock.calls[0][0]).toMatch(/^This run couldn't be shown: /)
+  })
+
+  it('a good run shown after a failed one renders normally', () => {
+    const { view, shadowOf } = make()
+    view.show(withBad(bad[0][1]))
+    view.show(payload())
+    expect(shadowOf().querySelector('.stage')).not.toBeNull()
+    expect(shadowOf().textContent).not.toContain("couldn't be shown")
+  })
+})
