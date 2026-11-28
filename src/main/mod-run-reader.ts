@@ -99,7 +99,10 @@ export async function readModRun(
   }
 
   let marksText = await sidecar(name + '.marks')
-  if (marksText === null) marksText = await sidecar(name.replace(/\.jsonl$/, '') + '.marks')
+  // Like the CLI's os.path.splitext: drop the last extension whatever it is.
+  const dot = name.lastIndexOf('.')
+  const stem = dot > 0 && /[^.]/.test(name.slice(0, dot)) ? name.slice(0, dot) : name
+  if (marksText === null) marksText = await sidecar(stem + '.marks')
   const metaText = await sidecar('meta.txt')
   const badgingText = await sidecar('badging.txt')
 
@@ -109,7 +112,11 @@ export async function readModRun(
     try {
       const text = decode(b)
       const j: unknown = tooDeep(text) ? null : JSON.parse(text)
-      if (j !== null && typeof j === 'object' && !Array.isArray(j)) return j as object
+      if (j !== null && typeof j === 'object' && !Array.isArray(j)) {
+        if ((j as { version?: unknown }).version === modViewModel.PROFILE_VERSION) return j as object
+        notes.push(`${basename(p)} has an unsupported version; skipped`)
+        return null
+      }
     } catch { /* fall through to the note */ }
     notes.push(`${basename(p)} is not valid JSON; skipped`)
     return null

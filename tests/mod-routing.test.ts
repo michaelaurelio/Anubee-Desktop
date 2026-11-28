@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect, vi } from 'vitest'
-import { routePrimary, guardNonPrimary, isAttackUrl, MOD_RUN_REFUSAL, ModRunGate, ingestGuarded } from '../src/main/mod-routing'
+import { routePrimary, guardNonPrimary, isAttackUrl, MOD_RUN_REFUSAL, ModRunGate, ingestGuarded, reloadRun, chooseProfileRun } from '../src/main/mod-routing'
 
 const payload = { runPath: '/r/run.jsonl' } as never
 
@@ -123,5 +125,37 @@ describe('ingestGuarded (MCP loadByPath / loadCompareByPath)', () => {
     const d = deps(false)
     await ingestGuarded('/r/s.jsonl', false, d, d.ingest)
     expect(d.ingest).toHaveBeenCalled()
+  })
+})
+
+describe('chosen profile across reload', () => {
+  const pl = (src: string) => ({ runPath: '/r/run.jsonl', profileSource: src }) as never
+  it('survives a reload, and a new primary run clears it', async () => {
+    const g = new ModRunGate()
+    const read = vi.fn(async () => pl('chosen'))
+    g.remember('/r/run.jsonl')
+    await chooseProfileRun('/r/run.jsonl', '/pick.json', { gate: g, readModRun: read, rememberProfile: vi.fn() })
+    await reloadRun('/r/run.jsonl', { gate: g, readModRun: read, rememberedProfile: () => '/p.json' })
+    expect(read).toHaveBeenLastCalledWith('/r/run.jsonl', { remembered: '/p.json', chosen: '/pick.json' })
+    g.remember('/r/other.jsonl')
+    await reloadRun('/r/other.jsonl', { gate: g, readModRun: read, rememberedProfile: () => '/p.json' })
+    expect(read).toHaveBeenLastCalledWith('/r/other.jsonl', { remembered: '/p.json', chosen: null })
+  })
+  it('remembers the pick only when it was the profile used', async () => {
+    const g = new ModRunGate(); const remember = vi.fn()
+    await chooseProfileRun('/r/run.jsonl', '/bad.json', { gate: g, readModRun: async () => pl('lab folder'), rememberProfile: remember })
+    expect(remember).not.toHaveBeenCalled()
+    expect(g.chosen).toBeNull()
+    await chooseProfileRun('/r/run.jsonl', '/ok.json', { gate: g, readModRun: async () => pl('chosen'), rememberProfile: remember })
+    expect(remember).toHaveBeenCalledWith('/ok.json')
+  })
+})
+
+describe('modrun channels stay renderer-only', () => {
+  it('index.ts sends modrun:loaded / modrun:error without the MCP mirror', () => {
+    const src = readFileSync(resolve(__dirname, '../src/main/index.ts'), 'utf-8')
+    expect(src).not.toMatch(/\bsend\('modrun:/)
+    expect(src).toMatch(/toRenderer\('modrun:loaded'/)
+    expect(src).toMatch(/toRenderer\('modrun:error'/)
   })
 })

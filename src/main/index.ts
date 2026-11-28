@@ -22,7 +22,7 @@ import { readHead, isModRun } from '@shared/mod-sniff'
 import { readModRun } from './mod-run-reader'
 import { ModProfileStore } from './mod-profile-store'
 import { modViewModel } from './mod-view-model'
-import { routePrimary, guardNonPrimary, ingestGuarded, ModRunGate, isAttackUrl } from './mod-routing'
+import { routePrimary, guardNonPrimary, reloadRun, chooseProfileRun, ingestGuarded, ModRunGate, isAttackUrl } from './mod-routing'
 import { installNavGuard } from './nav-guard'
 import { pathToFileURL } from 'node:url'
 import type { Summary, PrimaryResult } from './mod-routing'
@@ -223,7 +223,7 @@ function createWindow(): void {
   // screenshot harness load a fixture without driving the native file dialog.
   const preload = process.env.ANUBEE_OPEN_FILE
   if (preload) win.webContents.once('did-finish-load', () => void openPrimary(preload).then(r => {
-    if ('error' in r) send('modrun:error', r.error)
+    if ('error' in r) toRenderer('modrun:error', r.error)
   }))
 
   Menu.setApplicationMenu(null) // single in-app File▾ toolbar; no native menu bar
@@ -289,7 +289,7 @@ function openPrimary(path: string) {
     readModRun,
     rememberedProfile: () => modProfiles().get(),
     markMod: p => modGate.remember(p),
-    sendLoaded: p => send('modrun:loaded', p),
+    sendLoaded: p => toRenderer('modrun:loaded', p),
     ingest: p => ingestPath(p, true),
   })
 }
@@ -312,12 +312,11 @@ ipcMain.handle('modrun:chooseProfile', async (_e, runPath: string) => {
   await modGate.verify(runPath, sniff)
   const r = await dialog.showOpenDialog(win, { filters: [{ name: 'Noise profile', extensions: ['json'] }], properties: ['openFile'] })
   if (r.canceled || !r.filePaths[0]) return null
-  modProfiles().set(r.filePaths[0])
-  return readModRun(runPath, { chosen: r.filePaths[0] })
+  return chooseProfileRun(runPath, r.filePaths[0], { gate: modGate, readModRun, rememberProfile: p => modProfiles().set(p) })
 })
 ipcMain.handle('modrun:reload', async (_e, runPath: string) => {
   await modGate.verify(runPath, sniff)
-  return readModRun(runPath, { remembered: modProfiles().get() })
+  return reloadRun(runPath, { gate: modGate, readModRun, rememberedProfile: () => modProfiles().get() })
 })
 ipcMain.handle('modrun:openExternal', async (_e, url: string) => {
   if (!isAttackUrl(url)) throw new Error('Only https://attack.mitre.org links can be opened')

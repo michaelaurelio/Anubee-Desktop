@@ -95,6 +95,26 @@ describe('readModRun', () => {
     expect(p.sidecarsFound).toContain('run.marks')
   })
 
+  it('the marks fallback strips whatever the last extension is, like the CLI', async () => {
+    rmSync(jsonl + '.marks')
+    const j = join(run, 'x.json')
+    writeFileSync(j, readFileSync(jsonl))
+    writeFileSync(join(run, 'x.marks'), 'm')
+    const p = await readModRun(j, {})
+    expect(p.marksText).toBe('m')
+    expect(p.sidecarsFound).toContain('x.marks')
+  })
+
+  it('a profile whose version is not 1 is skipped with a note', async () => {
+    const bad = join(run, 'noise-profile.json')
+    writeFileSync(bad, '{"version":2}')
+    const p = await readModRun(jsonl, {})
+    expect(p.notes).toContain('noise-profile.json has an unsupported version; skipped')
+    expect(p.profileSource).toBe('lab folder')
+    writeFileSync(bad, '{"apps":[]}')
+    expect((await readModRun(jsonl, {})).notes).toContain('noise-profile.json has an unsupported version; skipped')
+  })
+
   describe('profile order', () => {
     let other: string
     beforeEach(() => {

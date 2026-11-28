@@ -52,13 +52,37 @@ export async function guardNonPrimary(path: string, d: SniffDeps): Promise<strin
 // reload/chooseProfile must be that run, and must still sniff as a mod run.
 export class ModRunGate {
   private current: string | null = null
-  remember(path: string): void { this.current = path }
+  private picked: string | null = null
+  // A new primary run starts without the previous run's chosen profile.
+  remember(path: string): void { this.current = path; this.picked = null }
+  get chosen(): string | null { return this.picked }
+  setChosen(path: string): void { this.picked = path }
   async verify(path: string, d: SniffDeps): Promise<void> {
     if (this.current === null || path !== this.current) throw new Error('not an open mod run')
     let ok = false
     try { ok = d.isModRun(await d.readHead(path)) } catch { ok = false }
     if (!ok) throw new Error('not an open mod run')
   }
+}
+
+interface ProfileDeps {
+  gate: ModRunGate
+  readModRun(path: string, opts: { remembered?: string | null; chosen?: string | null }): Promise<ModRunPayload>
+}
+
+// Reload keeps the profile the user picked for this run.
+export function reloadRun(path: string, d: ProfileDeps & { rememberedProfile(): string | null }): Promise<ModRunPayload> {
+  return d.readModRun(path, { remembered: d.rememberedProfile(), chosen: d.gate.chosen })
+}
+
+// A picked profile is kept (for reload and for later runs) only if it was the
+// one actually used, so an unreadable or wrong-version pick is not remembered.
+export async function chooseProfileRun(
+  path: string, picked: string, d: ProfileDeps & { rememberProfile(p: string): void },
+): Promise<ModRunPayload> {
+  const payload = await d.readModRun(path, { chosen: picked })
+  if (payload.profileSource === 'chosen') { d.gate.setChosen(picked); d.rememberProfile(picked) }
+  return payload
 }
 
 // Ingest entry points other than the primary open (compare, MCP loads, capture).

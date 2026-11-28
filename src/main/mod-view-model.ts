@@ -5,6 +5,7 @@ import modelSource from '../renderer/mod-view/model.js?raw'
 
 interface ModViewModel {
   MOD_TYPES: string[]
+  PROFILE_VERSION: number
   parseMeta(text: string): object
   parseBadging(text: string): { permissions: string[] }
 }
