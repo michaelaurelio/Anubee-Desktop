@@ -23,6 +23,28 @@ npm test         # unit + integration (vitest)
 npm run typecheck
 ```
 
+## Run tab (mod runs)
+
+The **Run** tab shows an `anubee mod` run as Anubee's run view: what the sample did,
+in order, with the lab's own actions told apart. Open a mod run with **Open JSONL**
+(Open in the rail, Ctrl+O, or the Run tab's own button); Desktop recognizes it as a
+mod run and routes it to the Run tab instead of the graph. Syscall and funcs runs
+open as before.
+
+- **Noise profile.** Looked up in this order: the profile you chose with *Change
+  profile...*, `noise-profile.json` next to the run, in its parent folder, in its
+  grandparent folder, the one remembered from last time, then none (the view then
+  says nothing is hidden). The header names the file and which step found it.
+- **Files read.** Only the run file, its `.marks`, `meta.txt`, `badging.txt` and the
+  profile candidates above, each by exact name. Folders are never listed and
+  anything inside a `payloads/` folder is never read.
+- **Refused.** Compare, project-open, Capture and MCP refuse a mod run with a
+  message pointing at Open JSONL.
+- **Defanging.** Hosts, IPs and URLs the sample contacted show defanged
+  (`203.0.113[.]5`, `hxxp://...`) so they cannot be clicked by accident. Each
+  indicator has **Copy** (defanged) and **Copy raw**.
+- ATT&CK links open in your browser; the window never navigates to them.
+
 ## MCP server
 
 ### 1. Build the server
