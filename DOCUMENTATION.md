@@ -1839,7 +1839,7 @@ progress and completion or failure is never silent-and-blank:
 ## Vendored mod run view
 
 `src/renderer/mod-view/` holds Anubee's shared mod run view (`model.js`,
-`render.js`, `templates.json`, `view.css`), copied byte for byte from the
+`render.js`, `templates.json`, `tlds.txt`, `view.css`), copied byte for byte from the
 sibling Anubee checkout's `tools/mod-view/` by `scripts/vendor-mod-view.mjs`.
 Its `testdata/` is copied to `tests/fixtures/mod-view/`. `VENDORED.json` records
 the Anubee commit and the sha256 of every vendored file and fixture;
@@ -1848,3 +1848,8 @@ sibling. `model.js` and `render.js` attach `AnubeeModView` to `globalThis` when
 there is no `module` (the renderer) and use `module.exports` under Node. Git is
 told not to rewrite these files (`-text` in `.gitattributes`) because the
 fixtures carry BOM and CRLF bytes on purpose.
+
+Network values are defanged by the model (`AnubeeModView.defang`). `tlds.txt` is the
+IANA TLD snapshot it uses; nothing is fetched at runtime. A host that runs the model
+without a filesystem passes the file's text as `input.tlds` to `buildView`; without it
+only the last label of a hostname is bracketed.

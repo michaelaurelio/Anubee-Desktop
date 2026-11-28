@@ -1,7 +1,7 @@
 // Vendors Anubee's shared mod run view into the renderer.
 // Run: node scripts/vendor-mod-view.mjs [anubeeDir=../Anubee]
 //
-// Copies tools/mod-view/{model.js,render.js,templates.json,view.css} to
+// Copies tools/mod-view/{model.js,render.js,templates.json,tlds.txt,view.css} to
 // src/renderer/mod-view/ and tools/mod-view/testdata/* to tests/fixtures/mod-view/,
 // byte for byte, and writes VENDORED.json (Anubee commit + sha256 of every file).
 // tests/mod-view-drift.test.ts checks the copies against that manifest.
@@ -16,7 +16,7 @@ const anubee = resolve(root, process.argv[2] ?? '../Anubee')
 const srcDir = resolve(anubee, 'tools/mod-view')
 const viewDst = resolve(root, 'src/renderer/mod-view')
 const fixDst = resolve(root, 'tests/fixtures/mod-view')
-const VIEW_FILES = ['model.js', 'render.js', 'templates.json', 'view.css']
+const VIEW_FILES = ['model.js', 'render.js', 'templates.json', 'tlds.txt', 'view.css']
 
 const sha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex')
 const commit = execFileSync('git', ['-C', anubee, 'rev-parse', 'HEAD'], { encoding: 'utf-8' }).trim()

@@ -16,10 +16,10 @@ const manifest = (): { anubeeCommit: string; files: Record<string, string>; fixt
   JSON.parse(readFileSync(resolve(VENDORED, 'VENDORED.json'), 'utf-8'))
 
 describe('mod-view drift: vendored files vs VENDORED.json', () => {
-  it('records the four view files and a commit', () => {
+  it('records the five view files and a commit', () => {
     const m = manifest()
     expect(m.anubeeCommit).toMatch(/^[0-9a-f]{40}$/)
-    expect(Object.keys(m.files).sort()).toEqual(['model.js', 'render.js', 'templates.json', 'view.css'])
+    expect(Object.keys(m.files).sort()).toEqual(['model.js', 'render.js', 'templates.json', 'tlds.txt', 'view.css'])
     expect(Object.keys(m.fixtures).length).toBeGreaterThan(0)
   })
 
