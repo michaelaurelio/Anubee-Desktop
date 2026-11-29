@@ -272,6 +272,67 @@ describe('search popup', () => {
     expect(list.className).toContain('sp-list')
   })
 
+  function nearBottom() {
+    const list = q('.sp-list')
+    Object.defineProperty(list, 'scrollHeight', { value: 1000, configurable: true })
+    Object.defineProperty(list, 'clientHeight', { value: 300, configurable: true })
+    Object.defineProperty(list, 'scrollTop', { value: 700, configurable: true })
+    list.dispatchEvent(new Event('scroll'))
+  }
+
+  it('a click or Enter during an in-flight load-more still jumps and load-more completes', async () => {
+    const more = deferred<SearchPage>()
+    run.mockResolvedValueOnce({ total: 150, rows: mkRows(100) }).mockReturnValueOnce(more.promise)
+    P.openSearchPopup()
+    await typeAndRun('xbin')
+    nearBottom()
+    rowsEl()[4].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    key('Enter')
+    expect(jump).toHaveBeenCalledTimes(2)
+    more.resolve({ total: 250, rows: mkRows(50, 101) })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(rowsEl()).toHaveLength(150)
+    run.mockResolvedValueOnce({ total: 250, rows: mkRows(50, 151) })
+    nearBottom()
+    expect(run).toHaveBeenCalledTimes(3)
+  })
+
+  it('a click during an in-flight Aa re-run still renders the new results', async () => {
+    P.openSearchPopup()
+    await typeAndRun('xbin')
+    const re = deferred<SearchPage>()
+    run.mockReturnValueOnce(re.promise)
+    q<HTMLButtonElement>('.sp-case').click()
+    rowsEl()[1].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(jump).toHaveBeenCalledWith(2)
+    re.resolve({ total: 1, rows: mkRows(1, 70) })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(rowsEl().map(r => r.dataset.id)).toEqual(['70'])
+    expect(q('.sp-count').textContent).toBe('1 matches')
+  })
+
+  it('a near-bottom scroll during an in-flight re-run does not load more', async () => {
+    run.mockResolvedValueOnce({ total: 150, rows: mkRows(100) })
+    P.openSearchPopup()
+    await typeAndRun('xbin')
+    const re = deferred<SearchPage>()
+    run.mockReturnValueOnce(re.promise)
+    q<HTMLButtonElement>('.sp-case').click()
+    run.mockClear()
+    nearBottom()
+    expect(run).not.toHaveBeenCalled()
+    re.resolve({ total: 2, rows: mkRows(2, 80) })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(rowsEl()).toHaveLength(2)
+  })
+
+  it('the header carries a search icon before the title', () => {
+    P.openSearchPopup()
+    const head = q('.modal-head')
+    expect(head.querySelector('svg use')!.getAttribute('href')).toBe('#i-search')
+    expect(head.firstElementChild!.tagName.toLowerCase()).toBe('svg')
+  })
+
   it('renders HTML-looking snippets as text', async () => {
     run.mockResolvedValue({ total: 1, rows: [{ id: 1, tid: 1, label: '<b>x</b>', snippet: '<img src=x onerror=1>xbin', where: 'args' }] })
     P.openSearchPopup()

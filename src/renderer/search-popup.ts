@@ -34,6 +34,8 @@ let rows: SearchRow[] = []
 let total = 0
 let stale = false
 let loading = false
+let busy = false // a fresh search (page 0) is in flight
+let jumpSeq = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 let miss = false
 const epoch = makeEpoch()
@@ -103,20 +105,20 @@ function runNow(): void {
   if (!open || !hooks) return
   clearTimeout(timer); timer = undefined
   const tok = epoch.bump()
-  loading = false; miss = false
+  loading = false; miss = false; busy = true
   const needle = trimmed()
   if (!needle) {
-    rows = []; total = 0; stale = false; activeId = null
+    rows = []; total = 0; stale = false; activeId = null; busy = false
     paintAll(); return
   }
   hooks.run({ text: needle, caseSensitive, scope }, { limit: RESULT_PAGE, offset: 0 }).then(page => {
     if (!epoch.isCurrent(tok)) return
-    rows = page.rows; total = page.total; stale = false
+    rows = page.rows; total = page.total; stale = false; busy = false
     if (activeIdx() < 0) activeId = rows.length ? rows[0].id : null
     paintAll()
   }, () => {
     if (!epoch.isCurrent(tok)) return
-    rows = []; total = 0; stale = false; activeId = null
+    rows = []; total = 0; stale = false; activeId = null; busy = false
     paintAll()
   })
 }
@@ -128,7 +130,7 @@ function schedule(): void {
 }
 
 function loadMore(): void {
-  if (!open || !hooks || loading || stale || rows.length === 0 || rows.length >= total) return
+  if (!open || !hooks || loading || busy || stale || rows.length === 0 || rows.length >= total) return
   const tok = epoch.bump()
   loading = true
   const from = rows.length
@@ -151,9 +153,9 @@ function pick(id: number): void {
   activeId = id
   miss = false
   paintActive(false)
-  const tok = epoch.bump()
+  const tok = ++jumpSeq
   hooks!.jump(id).then(ok => {
-    if (!open || !epoch.isCurrent(tok)) return
+    if (!open || tok !== jumpSeq) return
     miss = !ok
     paintMeta()
   }, () => { /* a failed jump leaves the popup as is */ })
@@ -213,7 +215,7 @@ function build(host: HTMLElement): void {
 export function openSearchPopup(): void {
   if (!hooks) return
   if (open && els) { els.input.focus(); els.input.select(); return }
-  open = true; rows = []; total = 0; stale = false; loading = false; miss = false
+  open = true; rows = []; total = 0; stale = false; loading = false; busy = false; miss = false
   showModal({
     title: 'Search records', subtitle: subtitle(), width: 520, closeOnBackdrop: false, className: 'search-popup',
     render: build,
@@ -221,6 +223,12 @@ export function openSearchPopup(): void {
       open = false; clearTimeout(timer); timer = undefined; epoch.bump(); els = undefined
     },
   })
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  icon.setAttribute('class', 'ic sp-ic'); icon.setAttribute('viewBox', '0 0 24 24')
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use')
+  use.setAttribute('href', '#i-search')
+  icon.append(use)
+  document.querySelector('.search-popup .modal-head')?.prepend(icon)
   els!.input.focus()
   runNow()
 }
