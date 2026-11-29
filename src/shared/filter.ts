@@ -117,21 +117,76 @@ export function filterToSql(f: Filter): { where: string; params: unknown[] } {
     params.push(`%${f.library}%`)
   }
   if (f.text) {
-    clauses.push(
-      '(syscall ILIKE ? ' +
-        'OR len(list_filter(coalesce(java_stack, []), x -> x ILIKE ?)) > 0 ' +
-        'OR len(list_filter(list_transform(backtrace, b -> b.symbol), s -> s ILIKE ?)) > 0 ' +
-        "OR coalesce(array_to_string(args, ' '), '') ILIKE ? " +
-        "OR coalesce(array_to_string(map_values(string_args), ' '), '') ILIKE ? " +
-        "OR coalesce(array_to_string(map_values(fd_args), ' '), '') ILIKE ? " +
-        "OR coalesce(array_to_string(map_values(decoded_args), ' '), '') ILIKE ? " +
-        "OR coalesce(array_to_string(map_values(sock_args), ' '), '') ILIKE ? " +
-        "OR coalesce(array_to_string(map_values(out_args), ' '), '') ILIKE ? " +
-        "OR coalesce(sock_addr, '') ILIKE ?)",
-    )
+    const m = matchParts('ILIKE', '')
+    clauses.push(`(${m.syscall} OR ${m.stack} OR ${m.args})`)
     const like = `%${f.text}%`
     params.push(like, like, like, like, like, like, like, like, like, like)
   }
 
   return { where: clauses.length ? clauses.join(' AND ') : 'TRUE', params }
+}
+
+/** Table search (Ctrl+F): a literal substring match, separate from the funnel Filter. */
+export interface Search { text: string; caseSensitive?: boolean }
+
+/** Escape LIKE metacharacters so the text is matched literally (pair with ESCAPE '\\'). */
+export function escapeLike(s: string): string {
+  return s.replace(/[\\%_]/g, (c) => '\\' + c)
+}
+
+/**
+ * Shared field list for text matching. Placeholder order: syscall (1), stack (2:
+ * java_stack, backtrace), args (7), then fn (1, search only). `esc` is appended to
+ * every LIKE/ILIKE: '' for the funnel, an ESCAPE clause for search.
+ */
+function matchParts(op: 'ILIKE' | 'LIKE', esc: string): { syscall: string; stack: string; args: string; fn: string } {
+  const o = `${op} ?${esc}`
+  return {
+    syscall: `syscall ${o}`,
+    stack:
+      `len(list_filter(coalesce(java_stack, []), x -> x ${o})) > 0 ` +
+      `OR len(list_filter(list_transform(backtrace, b -> b.symbol), s -> s ${o})) > 0`,
+    args:
+      `coalesce(array_to_string(args, ' '), '') ${o} ` +
+      `OR coalesce(array_to_string(map_values(string_args), ' '), '') ${o} ` +
+      `OR coalesce(array_to_string(map_values(fd_args), ' '), '') ${o} ` +
+      `OR coalesce(array_to_string(map_values(decoded_args), ' '), '') ${o} ` +
+      `OR coalesce(array_to_string(map_values(sock_args), ' '), '') ${o} ` +
+      `OR coalesce(array_to_string(map_values(out_args), ' '), '') ${o} ` +
+      `OR coalesce(sock_addr, '') ${o}`,
+    fn: `coalesce(module || '!' || symbol, '') ${o}`,
+  }
+}
+
+const SEARCH_ESCAPE = " ESCAPE '\\'"
+
+/** Normalised search, or null for no search (malformed input counts as none). */
+function normalizeSearch(s: unknown): { like: string; op: 'ILIKE' | 'LIKE' } | null {
+  if (!s || typeof s !== 'object') return null
+  const { text, caseSensitive } = s as { text?: unknown; caseSensitive?: unknown }
+  if (typeof text !== 'string') return null
+  const trimmed = text.trim()
+  if (!trimmed) return null
+  return { like: `%${escapeLike(trimmed)}%`, op: caseSensitive === true ? 'LIKE' : 'ILIKE' }
+}
+
+export function searchToSql(s?: Search): { where: string; params: unknown[] } {
+  const n = normalizeSearch(s)
+  if (!n) return { where: 'TRUE', params: [] }
+  const m = matchParts(n.op, SEARCH_ESCAPE)
+  return {
+    where: `(${m.syscall} OR ${m.stack} OR ${m.args} OR ${m.fn})`,
+    params: Array(11).fill(n.like),
+  }
+}
+
+/** Per-row hit flags (stack match, args match) for a search; null when there is no search. */
+export function searchHitSql(s?: Search): { select: string; params: unknown[] } | null {
+  const n = normalizeSearch(s)
+  if (!n) return null
+  const m = matchParts(n.op, SEARCH_ESCAPE)
+  return {
+    select: `(${m.stack}) AS hitStack, (${m.args}) AS hitArgs`,
+    params: Array(9).fill(n.like),
+  }
 }

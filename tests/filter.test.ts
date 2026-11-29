@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { filterToSql } from '@shared/filter'
+import { filterToSql, searchToSql, searchHitSql, escapeLike } from '@shared/filter'
+import type { Filter } from '@shared/filter'
+
+// Pinned output of filterToSql({ text }); the search refactor must not change it.
+const TEXT_WHERE =
+  "(syscall ILIKE ? OR len(list_filter(coalesce(java_stack, []), x -> x ILIKE ?)) > 0 OR len(list_filter(list_transform(backtrace, b -> b.symbol), s -> s ILIKE ?)) > 0 OR coalesce(array_to_string(args, ' '), '') ILIKE ? OR coalesce(array_to_string(map_values(string_args), ' '), '') ILIKE ? OR coalesce(array_to_string(map_values(fd_args), ' '), '') ILIKE ? OR coalesce(array_to_string(map_values(decoded_args), ' '), '') ILIKE ? OR coalesce(array_to_string(map_values(sock_args), ' '), '') ILIKE ? OR coalesce(array_to_string(map_values(out_args), ' '), '') ILIKE ? OR coalesce(sock_addr, '') ILIKE ?)"
 
 describe('filterToSql', () => {
   it('an empty filter matches everything with no params', () => {
@@ -105,5 +110,59 @@ describe('filterToSql', () => {
   })
   it('tag.exist:false with an all-empty tagTargets matches everything (NOT FALSE)', () => {
     expect(filterToSql({ tagged: 'no', tagTargets: { syscalls: [], natFrames: [], javaMethods: [] } })).toEqual({ where: 'NOT FALSE', params: [] })
+  })
+})
+
+describe('filterToSql text pin', () => {
+  it('text SQL is unchanged by the search refactor', () => {
+    expect(filterToSql({ text: 'su' }).where).toBe(TEXT_WHERE)
+  })
+  it('a search object smuggled into a Filter is ignored by filterToSql', () => {
+    const leaked = { tid: 1, search: { text: 'x' } } as unknown as Filter
+    expect(filterToSql(leaked)).toEqual(filterToSql({ tid: 1 }))
+  })
+})
+
+describe('searchToSql', () => {
+  it('no search, empty or whitespace text is TRUE', () => {
+    for (const s of [undefined, { text: '' }, { text: '   ' }])
+      expect(searchToSql(s)).toEqual({ where: 'TRUE', params: [] })
+  })
+  it('binds the trimmed text into 11 ILIKE params with ESCAPE', () => {
+    const r = searchToSql({ text: '  maps ' })
+    expect(r.params).toEqual(Array(11).fill('%maps%'))
+    expect(r.where).toContain('ILIKE ?')
+    expect(r.where).toContain("ESCAPE '\\'")
+    expect(r.where).toContain('module')
+    expect(r.where).toContain('symbol')
+    expect(r.where).not.toContain('maps')
+  })
+  it('caseSensitive uses LIKE, not ILIKE', () => {
+    const r = searchToSql({ text: 'x', caseSensitive: true })
+    expect(r.where).toContain(' LIKE ?')
+    expect(r.where).not.toContain('ILIKE')
+  })
+  it('escapes LIKE metacharacters', () => {
+    expect(escapeLike('a_b%c\\d')).toBe('a\\_b\\%c\\\\d')
+    expect(searchToSql({ text: '50%' }).params[0]).toBe('%50\\%%')
+  })
+  it('searchHitSql is null without a search, else two aliased columns over 9 params', () => {
+    expect(searchHitSql(undefined)).toBeNull()
+    expect(searchHitSql({ text: ' ' })).toBeNull()
+    const h = searchHitSql({ text: 'x' })!
+    expect(h.select).toContain('AS hitStack')
+    expect(h.select).toContain('AS hitArgs')
+    expect(h.params).toEqual(Array(9).fill('%x%'))
+  })
+  it('malformed input is no search and never throws', () => {
+    for (const s of [{ text: 42 }, null, 'x', 7, {}, { text: null }] as unknown[]) {
+      expect(searchToSql(s as never)).toEqual({ where: 'TRUE', params: [] })
+      expect(searchHitSql(s as never)).toBeNull()
+    }
+  })
+  it('a non-boolean caseSensitive behaves as case-insensitive', () => {
+    const r = searchToSql({ text: 'x', caseSensitive: 'yes' } as unknown as never)
+    expect(r.where).toContain('ILIKE ?')
+    expect(r).toEqual(searchToSql({ text: 'x' }))
   })
 })
