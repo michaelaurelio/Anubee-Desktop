@@ -35,6 +35,11 @@ describe('search input', () => {
     expect(schema.safeParse({ nodeId: 'sys:openat', limit: 500 }).success).toBe(true)
     expect(schema.safeParse({ nodeId: 'sys:openat', limit: 501 }).success).toBe(false)
   })
+  it('stack_rollup caps maxChains at 5000', () => {
+    const schema = z.object(TOOLS.find(x => x.name === 'stack_rollup')!.inputSchema)
+    expect(schema.safeParse({ maxChains: 5000 }).success).toBe(true)
+    expect(schema.safeParse({ maxChains: 5001 }).success).toBe(false)
+  })
   it('list_events caps limit at 500', () => {
     const schema = z.object(TOOLS.find(x => x.name === 'list_events')!.inputSchema)
     expect(schema.safeParse({ limit: 500 }).success).toBe(true)

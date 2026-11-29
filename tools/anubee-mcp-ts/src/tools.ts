@@ -126,7 +126,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'stack_rollup', command: 'graph.stackRollup', description: 'Rolled-up call stacks for a filter.',
-    inputSchema: { filter: filter.optional(), maxChains: z.number().int().positive().optional(), runId },
+    inputSchema: { filter: filter.optional(), maxChains: z.number().int().positive().max(5000).optional(), runId },
     mapArgs: (i) => ({ filter: f(i), maxChains: i.maxChains, runId: i.runId }),
   },
   {
