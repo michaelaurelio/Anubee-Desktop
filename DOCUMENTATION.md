@@ -1881,3 +1881,69 @@ progress and completion or failure is never silent-and-blank:
   renderer's `selectRow` (`src/renderer/main.ts`) additionally guards graph
   loader clears with the existing `selEpoch` so a superseded selection never
   clears the loader out from under the selection that replaced it.
+
+## Vendored mod run view
+
+`src/renderer/mod-view/` holds Anubee's shared mod run view (`model.js`,
+`render.js`, `templates.json`, `tlds.txt`, `view.css`), copied byte for byte from the
+sibling Anubee checkout's `tools/mod-view/` by `scripts/vendor-mod-view.mjs`.
+Its `testdata/` is copied to `tests/fixtures/mod-view/`. `VENDORED.json` records
+the Anubee commit and the sha256 of every vendored file and fixture;
+`tests/mod-view-drift.test.ts` fails if a copy is edited or drifts from the
+sibling. `model.js` and `render.js` attach `AnubeeModView` to `globalThis` when
+there is no `module` (the renderer) and use `module.exports` under Node. Git is
+told not to rewrite these files (`-text` in `.gitattributes`) because the
+fixtures carry BOM and CRLF bytes on purpose.
+
+Network values are defanged by the model (`AnubeeModView.defang`). `tlds.txt` is the
+IANA TLD snapshot it uses; nothing is fetched at runtime. A host that runs the model
+without a filesystem passes the file's text as `input.tlds` to `buildView`; without it
+every dot of a hostname is bracketed.
+
+## Run tab
+
+A mod run (an `anubee mod` JSONL) is shown in the Run tab through the vendored view
+(see "Vendored mod run view"). The view renders inside a shadow root; Desktop's own
+header sits outside it and only states where the run and its profile came from.
+Colours come from Desktop's theme tokens by inheritance, so the tab follows the
+dark/light toggle; the view's CSS is never edited here.
+
+```mermaid
+flowchart LR
+    O["Open JSONL / Ctrl+O /<br/>Run tab button / launch file"] --> S["sniff the first lines:<br/>mod record types?"]
+    S -- no --> I["ingest: graph, table"]
+    S -- yes --> G["allowlisted reader<br/>(guarded handles)"]
+    G --> P["noise profile lookup"]
+    G --> L["modrun:loaded"]
+    P --> L
+    L --> R["renderer: buildView + renderView<br/>into the shadow root"]
+    R --> C["Copy / Copy raw,<br/>ATT&CK link to the browser"]
+```
+
+- **Opening.** The primary open sniffs the head of the file. Mod record types go to
+  the reader and the Run tab; anything else goes to the ingest. Every other ingest
+  entry point (Compare, project-open, Capture ingest, MCP loads) refuses a mod run
+  and any guarded path, with a message pointing at Open JSONL. One mod run is open at a
+  time; Reload re-reads it and *Open another run...* replaces it.
+- **Profile lookup order.** chosen file, then `noise-profile.json` beside the run,
+  in the parent, in the grandparent, the remembered profile (stored in userData),
+  then none. Each candidate is read only if it is a regular file within 4 MiB,
+  not a link, and a version-1 profile; a refused or absent candidate leaves a note
+  in the header. A profile picked with *Change profile...* is kept across Reload
+  (cleared when another run opens) and is remembered only if it actually loaded.
+- **Files read.** An allowlist, each opened through a guarded handle that re-checks
+  the real path: the run (cap 256 MiB), `<run>.marks` (else `<name>.marks`),
+  `meta.txt`, `badging.txt`, `noise-profile.json` in the three folders, and the
+  chosen/remembered profile path. Nothing lists a directory and nothing inside a
+  `payloads/` folder is opened. JSON nesting deeper than 256 is refused.
+- **Defanging.** The model defangs network values (`203.0.113[.]5`, `hxxp://`).
+  **Copy** puts the defanged text on the clipboard, **Copy raw** the raw value.
+  A copy button ignores clicks while its result label is showing.
+- **Refusals.** A syscall run opened through a final symlink, or from inside a
+  folder named `payloads`, is refused.
+- **Re-vendoring.** After an Anubee view change lands: `node scripts/vendor-mod-view.mjs
+  [anubeeDir]`, run `npm test` (the drift test), commit the result.
+- **Screenshots.** `npm run shots` builds a synthetic lab tree in a temp folder from
+  `tests/fixtures/mod-view/` and captures `10-run-tab-dark.png`,
+  `11-run-tab-light.png` and `12-run-tab-evidence.png`, and asserts a defanged
+  value is on screen and an ATT&CK click does not navigate the window.

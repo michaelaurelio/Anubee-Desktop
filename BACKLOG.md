@@ -3,6 +3,34 @@
 Log here: features shipped with a known drawback to resolve later, deferred work,
 and open verification items. Newest concerns first.
 
+## Shipped (2026-11-29) - Run tab (mod runs)
+
+The Run tab shows an `anubee mod` run through the vendored Anubee view (Open JSONL,
+profile lookup, defanged values with Copy / Copy raw). See `DOCUMENTATION.md`'s
+"Run tab".
+
+### Known drawbacks / follow-ups
+- One mod run at a time; Compare, notes, export and capture of a mod run are not
+  supported (they refuse a mod run). A bundled base noise profile is pending.
+- **No app-wide CSP.** View loading uses `new Function`, so a future CSP needs a
+  bundled loader or `unsafe-eval`.
+- **nativelib reveal/export take raw renderer paths** (not checked against the
+  main-side allowlist).
+- **Behaviour change:** a syscall run opened through a final symlink, or from inside
+  a folder named `payloads`, is now refused.
+- **Sniff-to-ingest time-of-check gap:** the file is sniffed, then ingested; it can
+  change in between.
+- The `/proc/self/fd` real-path re-check is Linux-only, and `O_NOFOLLOW` /
+  `O_NONBLOCK` are no-ops on Windows. On Windows `O_NOFOLLOW` is 0, so a static
+  symlink pointing into `payloads/` would be read by the Run tab reader; an
+  `lstat` check must be added before any Windows build (Critical-class there).
+- The `payloads` guard is name-based: hard links and 8.3 short names
+  (`PAYLOA~1`) slip past it.
+- A new top-level file in Anubee's `tools/mod-view/` is not detected by the drift
+  test, a gap in the no-drift guarantee.
+- IPC rejection toasts carry Electron's "Error invoking remote method" prefix.
+- Run-tab and Ctrl+O opens skip the run log.
+
 ## Shipped (2026-07-31) - accurate rule library, new primitives, real attribution
 
 The heuristic engine gained five rule primitives - `decoded_args` as a match

@@ -7,7 +7,7 @@
 import { _electron as electron } from 'playwright'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -588,6 +588,69 @@ try {
   rmSync(libUserDataDir, { recursive: true, force: true })
 } catch (e) {
   console.warn('Failed to clean up temp directory:', e.message)
+}
+
+// 10. Run tab: a synthetic mod run (built from the shared fixtures in a temp lab
+// tree) opened on launch, shown in both themes, one Evidence panel expanded.
+{
+  const fx = resolve(root, 'tests/fixtures/mod-view')
+  const lab = mkdtempSync(resolve(tmpdir(), 'anubee-desktop-lab-'))
+  const runDir = resolve(lab, 'runs/r1')
+  mkdirSync(runDir, { recursive: true })
+  copyFileSync(resolve(fx, 'profile.json'), resolve(lab, 'noise-profile.json'))
+  copyFileSync(resolve(fx, 'sample-run.jsonl'), resolve(runDir, 'run.jsonl'))
+  copyFileSync(resolve(fx, 'sample-run.marks'), resolve(runDir, 'run.jsonl.marks'))
+  copyFileSync(resolve(fx, 'meta-basic.txt'), resolve(runDir, 'meta.txt'))
+  copyFileSync(resolve(fx, 'badging-basic.txt'), resolve(runDir, 'badging.txt'))
+  const runUserData = mkdtempSync(resolve(tmpdir(), 'anubee-desktop-run-shots-'))
+  const runApp = await electron.launch({
+    args: [resolve(root, 'out/main/index.js'), '--no-sandbox', '--disable-gpu', `--user-data-dir=${runUserData}`],
+    env: { ...process.env, ANUBEE_OPEN_FILE: resolve(runDir, 'run.jsonl'), ANUBEE_NO_SPLASH: '1' },
+  })
+  const runWin = await runApp.firstWindow()
+  await runWin.setViewportSize({ width: 1400, height: 900 })
+  // Never let a harness click launch a real browser.
+  await runApp.evaluate(({ shell }) => { shell.openExternal = async () => {} })
+  await runWin.waitForSelector('#run-panel, .run-panel', { timeout: 30000 })
+  await runWin.waitForFunction(() => {
+    const p = document.querySelector('.run-panel')
+    return !!p && !p.hidden && !!p.shadowRoot?.querySelector('.card')
+  }, { timeout: 30000 })
+  const runShot = async name => {
+    await runWin.mouse.move(800, 450) // off the rail, so a hover doesn't expand it over the header
+    await runWin.waitForTimeout(300)
+    await runWin.screenshot({ path: resolve(shots, name) })
+    console.log('captured', name)
+  }
+  await runShot('10-run-tab-dark.png')
+  const defanged = await runWin.evaluate(() =>
+    document.querySelector('.run-panel').shadowRoot.textContent.includes('[.]'))
+  if (!defanged) throw new Error('Run tab shows no defanged value ([.])')
+  await runWin.click('#theme-toggle')
+  await runWin.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'light')
+  await runShot('11-run-tab-light.png')
+  await runWin.click('#theme-toggle')
+  await runWin.waitForFunction(() => document.documentElement.getAttribute('data-theme') !== 'light')
+  await runWin.evaluate(() => document.querySelector('.run-panel').shadowRoot.querySelector('.evb')?.click())
+  await runWin.waitForFunction(() =>
+    document.querySelector('.run-panel').shadowRoot.querySelector('.evb[aria-expanded="true"]'))
+  await runWin.evaluate(() => document.querySelector('.run-panel').shadowRoot.querySelector('.evb[aria-expanded="true"]').scrollIntoView({ block: 'center' }))
+  await runShot('12-run-tab-evidence.png')
+  // An ATT&CK link must be handed to the app, never navigate the window.
+  const urlBefore = runWin.url()
+  const linked = await runWin.evaluate(() => {
+    const a = document.querySelector('.run-panel').shadowRoot.querySelector('a[href^="https://attack.mitre.org/"]')
+    if (!a) return false
+    a.click()
+    return true
+  })
+  if (!linked) throw new Error('Run tab has no ATT&CK link to click')
+  await runWin.waitForTimeout(500)
+  if (runWin.url() !== urlBefore) throw new Error('clicking an ATT&CK link navigated the window')
+  await runApp.close()
+  for (const d of [lab, runUserData]) {
+    try { rmSync(d, { recursive: true, force: true }) } catch (e) { console.warn('Failed to clean up temp directory:', e.message) }
+  }
 }
 
 // 11. Quit rail item (round-2: new #app-quit, above #theme-toggle) - the very
