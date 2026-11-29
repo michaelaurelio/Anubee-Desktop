@@ -212,7 +212,7 @@ chrome-bar + File-dropdown + segmented switch + separate filter bar.
     rows` (or `no filter · N rows`) with a close `×`. Below it are the input
     with one `Aa` (match case) toggle, a scope switch (`all` · `syscall` ·
     `args` · `stack`; `syscall` reads `fn` on a function-trace run), a
-    `<N> matches` count (or `no matches`), the result list and a footer with
+    `<N> matches` count (`1 match`, or `no matches`), the result list and a footer with
     `↑ ↓ move · Enter / click jump · Esc close` and the position `<i> / <N>`.
     Only the result list scrolls. The match is a literal, case-insensitive
     substring over the syscall name or callee, args and stack frames; each
@@ -227,17 +227,19 @@ chrome-bar + File-dropdown + segmented switch + separate filter bar.
     popup shows `not in the current table`.
   - **Popup lifetime.** Esc or `×` closes it; a click on the backdrop does
     not. The text, case, scope and highlighted record persist across
-    close and reopen. Loading another run drops the highlight. While open it
-    re-runs whenever the table's run or filter changes. Ctrl+F is ignored in
+    close and reopen. Loading another run closes the popup; reopening it
+    re-runs against the new run, keeping the text, case and scope and
+    dropping the highlight. While open it re-runs when the table's filter
+    changes. Ctrl+F is ignored in
     the Libraries view and expands a collapsed table first.
   - **Find** (Ctrl+Shift+F, `#gfind`, `src/renderer/graph-find.ts`) rings
     matching nodes on the drawn graph and pans between them (`‹` `›`). It
-    narrows nothing and never queries the database. Ctrl+Shift+F is blocked
-    while the Search popup (or any modal) is open.
+    narrows nothing and never queries the database. Ctrl+Shift+F does
+    nothing while the Search popup (or any modal) is open.
 
   A `Filter` never carries a search, and no graph, flame, diff or node query
-  receives one. MCP: `list_events` / `count_events` take only a `filter`
-  (`limit` max 500); `search_events` takes a `search` plus an optional
+  receives one. MCP: `count_events` takes a `filter` (and `runId`); `list_events`
+  takes a `filter`, `limit` (max 500), `offset` and `runId`; `search_events` takes a `search` plus an optional
   `filter` and returns the snippet and where it matched; `table_position`
   gives a record's 1-based row in the filtered table; `get_view.search` is
   `{ text, caseSensitive, scope, open, activeId }` or `null`.
