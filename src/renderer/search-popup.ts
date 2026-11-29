@@ -172,7 +172,7 @@ function build(host: HTMLElement): void {
     else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1) }
     else if (e.key === 'Enter') {
       e.preventDefault()
-      if (stale) runNow()
+      if (stale || busy) runNow()
       else if (activeId !== null) pick(activeId)
     }
   })

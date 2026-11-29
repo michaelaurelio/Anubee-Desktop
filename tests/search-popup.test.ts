@@ -175,6 +175,18 @@ describe('search popup', () => {
     expect(run).toHaveBeenCalledTimes(1)
   })
 
+  it('Enter during an in-flight Aa re-run runs the search instead of jumping', async () => {
+    P.openSearchPopup()
+    await typeAndRun('xbin')
+    const re = deferred<SearchPage>()
+    run.mockReturnValueOnce(re.promise)
+    q<HTMLButtonElement>('.sp-case').click()
+    jump.mockClear(); run.mockClear()
+    key('Enter')
+    expect(jump).not.toHaveBeenCalled()
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
   it('a jump miss shows "not in the current table"', async () => {
     jump.mockResolvedValue(false)
     P.openSearchPopup()
