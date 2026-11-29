@@ -968,6 +968,17 @@ describe('GraphStore.search and position', () => {
     await expect(store.table({}, { limit: 10, offset: 1e21 })).resolves.toEqual([])
     await expect(store.search({}, { text: 'check_su' }, { limit: 10, offset: 1e21 })).resolves.toEqual(expect.objectContaining({ rows: [] }))
   })
+  it('stackRollup caps maxChains (huge, NaN, negative never throw)', async () => {
+    store = new GraphStore(); await store.ingest(fixture())
+    const spy = vi.spyOn(store as any, 'rows')
+    await store.stackRollup({}, 1e21)
+    await store.stackRollup({}, Infinity)
+    await store.stackRollup({}, NaN)
+    await store.stackRollup({}, -3)
+    const lims = spy.mock.calls.map(c => /LIMIT (\S+)/.exec(String(c[0]))?.[1]).filter(Boolean)
+    expect(lims).toEqual(['5000', '5000', '5000', '0'])
+    spy.mockRestore()
+  })
   it('a blank or malformed search returns nothing, not every row', async () => {
     store = new GraphStore(); await store.ingest(fixture())
     expect(await store.search({}, { text: '   ' }, P)).toEqual({ total: 0, rows: [] })

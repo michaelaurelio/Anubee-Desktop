@@ -168,6 +168,8 @@ export interface RunInfo {
 // Page window that is always a finite integer and capped, safe to interpolate
 // into SQL: a non-finite limit takes `fallback`, a non-finite offset takes 0.
 const MAX_PAGE = 500
+// Largest internal ask is the flame view's FLAME_CHAIN_CAP (5000), also the default.
+const MAX_ROLLUP_CHAINS = 5000
 function clampPage(
   page: { limit?: unknown; offset?: unknown } | undefined,
   floor: number,
@@ -538,7 +540,7 @@ export class GraphStore {
   // Aggregated stack rollup over the filtered events: distinct full chains with
   // occurrence counts, for the flame view. Reuses CHAIN_SQL (same identity as the
   // graph). Heaviest first; capped by maxChains to bound the IPC payload.
-  async stackRollup(filter: Filter = {}, maxChains = 5000, runId?: number): Promise<StackRollup> {
+  async stackRollup(filter: Filter = {}, maxChains = MAX_ROLLUP_CHAINS, runId?: number): Promise<StackRollup> {
     const rid = this.resolveRun(runId)
     const { where, params } = filterToSql(filter)
     const scoped = `run_id = ${rid} AND type = 'syscall' AND span IS NULL AND (${where})`
@@ -554,7 +556,8 @@ export class GraphStore {
       params,
     )
     const eventCount = await this.scalar(`SELECT count(*) AS n FROM ev WHERE ${scoped}`, params)
-    const lim = Math.max(0, Math.trunc(maxChains))
+    const want = Math.trunc(Number(maxChains))
+    const lim = Number.isFinite(want) ? Math.min(MAX_ROLLUP_CHAINS, Math.max(0, want)) : MAX_ROLLUP_CHAINS
     const rows = await this.rows(
       `${cte} SELECT chain, count(*) AS c FROM chains GROUP BY chain ORDER BY c DESC LIMIT ${lim}`,
       params,
