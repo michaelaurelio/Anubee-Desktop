@@ -20,6 +20,13 @@ describe('buildViewSnapshot', () => {
     expect(buildViewSnapshot({ ...empty, search: v }).search).toEqual(v)
   })
 
+  it('reports the Run tab view next to the kept popup search', () => {
+    const v = { text: 'xbin', caseSensitive: true, scope: 'args' as const, open: false, activeId: 5 }
+    const snap = buildViewSnapshot({ ...empty, view: 'run', search: v })
+    expect(snap.view).toBe('run')
+    expect(snap.search).toEqual(v)
+  })
+
   it('blank search text reports null', () => {
     expect(buildViewSnapshot({ ...empty, search: { text: ' ', caseSensitive: false, scope: 'all', open: true, activeId: null } }).search).toBeNull()
   })
