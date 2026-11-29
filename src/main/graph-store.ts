@@ -1,7 +1,8 @@
 import { openSync, readSync, closeSync, existsSync } from 'node:fs'
 import { DuckDBInstance, type DuckDBConnection, type DuckDBValue } from '@duckdb/node-api'
 import type { SyscallEvent, CoverageEvent, FuncEvent } from '@shared/events'
-import { filterToSql, searchToSql, searchHitSql, type Filter, type Search } from '@shared/filter'
+import { filterToSql, searchToSql, searchHitSql, searchMatchSql, type Filter, type Search } from '@shared/filter'
+import type { SearchPage } from '@shared/search'
 import { capSlice, labelForId, mergeGraphs, setsFromChain, type GraphNode, type GraphEdge, type GraphSlice, type HighlightSets } from '@shared/graph-shape'
 import type { TableRow } from '@shared/table'
 import type { StackRollup } from '@shared/flame-shape'
@@ -394,6 +395,59 @@ export class GraphStore {
       arg: (r.arg as string | null) ?? '',
       ...hitOf(r),
     }))
+  }
+
+  // Search popup rows: the filter ANDed with the search over the same row scope
+  // as `table`, with a label, the area that matched and a capped snippet. A blank
+  // or malformed search matches nothing (never every row).
+  async search(
+    filter: Filter,
+    search: Search,
+    page: { limit: number; offset: number },
+    runId?: number,
+  ): Promise<SearchPage> {
+    const rid = this.resolveRun(runId)
+    const match = searchMatchSql(search)
+    if (!match) return { total: 0, rows: [] }
+    const limit = Math.min(500, Math.max(1, Math.trunc(Number(page?.limit)) || 1))
+    const offset = Math.max(0, Math.trunc(Number(page?.offset)) || 0)
+    const { where, params } = filterToSql(filter)
+    const { where: sWhere, params: sParams } = searchToSql(search)
+    const funcs = this.engineOf(rid) === 'funcs'
+    const scope = `run_id = ${rid} AND type = '${funcs ? 'call' : 'syscall'}' AND span IS NULL AND (${where}) AND (${sWhere})`
+    const label = funcs ? `module || '!' || symbol` : 'syscall'
+    const total = await this.scalar(`SELECT count(*) n FROM ev WHERE ${scope}`, [...params, ...sParams])
+    if (total === 0) return { total: 0, rows: [] }
+    const rows = await this.rows(
+      `SELECT id, tid, ${label} AS label, ${match.select}
+       FROM ev WHERE ${scope}
+       ORDER BY id LIMIT ${limit} OFFSET ${offset}`,
+      [...match.params, ...params, ...sParams],
+    )
+    return {
+      total,
+      rows: rows.map(r => ({
+        id: num(r.id)!, tid: num(r.tid)!,
+        label: (r.label as string | null) ?? '',
+        snippet: (r.snippet as string | null) ?? '',
+        where: r.hitWhere as SearchPage['rows'][number]['where'],
+      })),
+    }
+  }
+
+  // 1-based position of event `id` among the filtered table rows (ordered by id);
+  // 0 when the id is not in the filtered table.
+  async position(filter: Filter, id: number, runId?: number): Promise<number> {
+    const rid = this.resolveRun(runId)
+    const key = Math.trunc(Number(id))
+    if (!Number.isFinite(key)) return 0
+    const { where, params } = filterToSql(filter)
+    const scope = `run_id = ${rid} AND type = '${this.engineOf(rid) === 'funcs' ? 'call' : 'syscall'}' AND span IS NULL AND (${where})`
+    return this.scalar(
+      `SELECT CASE WHEN count(*) FILTER (WHERE id = ?) = 0 THEN 0 ELSE count(*) FILTER (WHERE id <= ?) END AS n
+       FROM ev WHERE ${scope}`,
+      [key, key, ...params],
+    )
   }
 
   // Total events matching the filter. The table page is a capped window over

@@ -21,6 +21,9 @@ contextBridge.exposeInMainWorld('anubee', {
   table: (filter: Filter, page: { limit: number; offset: number }, runId?: number, search?: Search) =>
     ipcRenderer.invoke('graph:table', filter, page, runId, search),
   count: (filter: Filter, runId?: number, search?: Search) => ipcRenderer.invoke('graph:count', filter, runId, search),
+  search: (filter: Filter, search: Search, page: { limit: number; offset: number }, runId?: number) =>
+    ipcRenderer.invoke('graph:search', filter, search, page, runId),
+  position: (filter: Filter, id: number, runId?: number) => ipcRenderer.invoke('graph:position', filter, id, runId),
   slice: (filter: Filter, cap?: number, runId?: number) =>
     ipcRenderer.invoke('graph:slice', filter, cap, runId),
   stackRollup: (filter: Filter, maxChains?: number, runId?: number) =>

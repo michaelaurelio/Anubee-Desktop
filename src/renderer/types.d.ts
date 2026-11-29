@@ -1,6 +1,7 @@
 import type { Filter, Search } from '@shared/filter'
 import type { GraphSlice, HighlightSets } from '@shared/graph-shape'
 import type { StackRollup } from '@shared/flame-shape'
+import type { SearchPage } from '@shared/search'
 import type { TableRow } from '@shared/table'
 import type { McpLogEntry } from '../main/mcp-log'
 import type { McpState } from '../main/mcp-control'
@@ -27,6 +28,8 @@ declare global {
       runs(): Promise<{ runId: number; file: string; ingestedAt: string; eventCount: number }[]>
       table(filter: Filter, page: { limit: number; offset: number }, runId?: number, search?: Search): Promise<TableRow[]>
       count(filter: Filter, runId?: number, search?: Search): Promise<number>
+      search(filter: Filter, search: Search, page: { limit: number; offset: number }, runId?: number): Promise<SearchPage>
+      position(filter: Filter, id: number, runId?: number): Promise<number>
       slice(filter: Filter, cap?: number, runId?: number): Promise<GraphSlice>
       stackRollup(filter: Filter, maxChains?: number, runId?: number): Promise<StackRollup>
       eventById(id: number, runId?: number): Promise<SyscallEvent | FuncEvent | undefined>

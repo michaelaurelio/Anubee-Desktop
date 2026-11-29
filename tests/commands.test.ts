@@ -33,7 +33,7 @@ describe('buildCommands', () => {
   it('exposes every Tier-1 read command', () => {
     const store = new GraphStore()
     const cmd = buildCommands({ store, runFileOf: () => ({ file: '' }) })
-    for (const n of ['graph.runs', 'graph.table', 'graph.count', 'graph.slice', 'graph.stackRollup', 'graph.eventById', 'graph.coverage', 'graph.nodeEvents', 'graph.nodeEventCount', 'graph.highlightSets', 'graph.recordChain', 'graph.nodeOffsets', 'graph.diffTable', 'graph.diffSlice', 'rasp.suggest', 'rasp.rules.get', 'tags.load', 'tags.orphans', 'suggest.dismissed.get', 'nativelib.table']) {
+    for (const n of ['graph.runs', 'graph.table', 'graph.count', 'graph.search', 'graph.position', 'graph.slice', 'graph.stackRollup', 'graph.eventById', 'graph.coverage', 'graph.nodeEvents', 'graph.nodeEventCount', 'graph.highlightSets', 'graph.recordChain', 'graph.nodeOffsets', 'graph.diffTable', 'graph.diffSlice', 'rasp.suggest', 'rasp.rules.get', 'tags.load', 'tags.orphans', 'suggest.dismissed.get', 'nativelib.table']) {
       expect(typeof cmd[n], n).toBe('function')
     }
   })
@@ -46,5 +46,14 @@ describe('buildCommands', () => {
     expect(await cmd['graph.table']({ filter: {}, page, search: s })).toEqual(await store.table({}, page, undefined, s))
     expect(await cmd['graph.count']({ filter: {} })).toBe(2)
     expect(await cmd['graph.count']({ filter: {}, search: s })).toBe(1)
+  })
+
+  it('graph.search and graph.position match the store', async () => {
+    const store = new GraphStore(); await store.ingest(fixture())
+    const cmd = buildCommands({ store, runFileOf: () => ({ file: '' }) })
+    const page = { limit: 100, offset: 0 }
+    const search = { text: '/proc/self' }
+    expect(await cmd['graph.search']({ filter: {}, search, page })).toEqual(await store.search({}, search, page))
+    expect(await cmd['graph.position']({ filter: {}, id: 2 })).toBe(await store.position({}, 2))
   })
 })

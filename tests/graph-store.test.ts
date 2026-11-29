@@ -915,3 +915,57 @@ describe('GraphStore search', () => {
     expect(await store.count({ tid: 999 }, undefined, { text: 'checkRoot' })).toBe(0)
   })
 })
+
+describe('GraphStore.search and position', () => {
+  const P = { limit: 100, offset: 0 }
+  it('returns filter AND search rows with label, where and snippet', async () => {
+    store = new GraphStore(); await store.ingest(fixture())
+    const r = await store.search({}, { text: 'magisk' }, P)
+    expect(r.total).toBe(1)
+    expect(r.rows).toEqual([expect.objectContaining({ id: 2, where: 'args' })])
+    expect(r.rows[0].snippet.toLowerCase()).toContain('magisk')
+    expect(r.rows[0].label).toBe((await store.table({}, P)).find(x => x.id === 2)!.syscall)
+    const st = await store.search({}, { text: 'check_su' }, P)
+    expect(st.rows.map(x => [x.id, x.where])).toEqual([[1, 'stack'], [2, 'stack']])
+    expect(st.rows[0].snippet).toMatch(/check_su/)
+    expect((await store.search({ tid: 202 }, { text: 'libc' }, P)).rows.map(x => x.id)).toEqual([3, 4])
+    expect((await store.search({ tid: 101 }, { text: 'libc' }, P)).total).toBe(0)
+  })
+  it('honours case, scope and literal metacharacters', async () => {
+    store = new GraphStore(); await store.ingest(fixture())
+    expect((await store.search({}, { text: 'MAGISK', caseSensitive: true }, P)).total).toBe(0)
+    expect((await store.search({}, { text: 'magisk', scope: 'stack' }, P)).total).toBe(0)
+    expect((await store.search({}, { text: 'check_su', scope: 'args' }, P)).total).toBe(0)
+    expect((await store.search({}, { text: 'check%su' }, P)).total).toBe(0)
+  })
+  it('pages with a stable total and clamps the limit', async () => {
+    store = new GraphStore(); await store.ingest(fixture())
+    const a = await store.search({}, { text: 'check_su' }, { limit: 1, offset: 1 })
+    expect(a).toEqual({ total: 2, rows: [expect.objectContaining({ id: 2 })] })
+    expect((await store.search({}, { text: 'check_su' }, { limit: 0, offset: 0 })).rows).toHaveLength(1)
+  })
+  it('a blank or malformed search returns nothing, not every row', async () => {
+    store = new GraphStore(); await store.ingest(fixture())
+    expect(await store.search({}, { text: '   ' }, P)).toEqual({ total: 0, rows: [] })
+    expect(await store.search({}, null as never, P)).toEqual({ total: 0, rows: [] })
+  })
+  it('searches a funcs run: label module!symbol, where fn, scope syscall hits the callee', async () => {
+    store = new GraphStore(); await store.ingest(funcsFixture())
+    const callee = (await store.table({}, P))[0].fn!
+    const byFn = await store.search({}, { text: callee.split('!')[1], scope: 'syscall' }, P)
+    expect(byFn.rows[0]).toEqual(expect.objectContaining({ id: 1, where: 'fn', label: callee }))
+    expect(byFn.rows[0].snippet).toContain(callee.split('!')[1])
+    const st = await store.search({}, { text: 'checkRoot', scope: 'stack' }, P)
+    expect(st.rows.map(x => x.id)).toEqual([1])
+    expect(st.rows[0].where).toBe('stack')
+    expect(st.rows[0].snippet).toContain('checkRoot')
+  })
+  it('position is the 1-based row position in the filtered table, 0 when absent', async () => {
+    store = new GraphStore(); await store.ingest(fixture())
+    expect(await store.position({}, 1)).toBe(1)
+    expect(await store.position({}, 4)).toBe(4)
+    expect(await store.position({ tid: 202 }, 4)).toBe(2)
+    expect(await store.position({ tid: 202 }, 1)).toBe(0)
+    expect(await store.position({}, 999)).toBe(0)
+  })
+})

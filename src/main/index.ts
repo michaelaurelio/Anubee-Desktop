@@ -534,6 +534,10 @@ const commands = buildCommands({
 ipcMain.handle('graph:runs', () => commands['graph.runs']())
 ipcMain.handle('graph:table', (_e, filter: Filter, page: { limit: number; offset: number }, runId?: number, search?: Search) =>
   commands['graph.table']({ filter, page, runId, search }))
+ipcMain.handle('graph:search', (_e, filter: Filter, search: Search, page: { limit: number; offset: number }, runId?: number) =>
+  commands['graph.search']({ filter, search, page, runId }))
+ipcMain.handle('graph:position', (_e, filter: Filter, id: number, runId?: number) =>
+  commands['graph.position']({ filter, id, runId }))
 ipcMain.handle('graph:count', (_e, filter: Filter, runId?: number, search?: Search) =>
   commands['graph.count']({ filter, runId, search }))
 ipcMain.handle('graph:slice', (_e, filter: Filter, cap?: number, runId?: number) => commands['graph.slice']({ filter, cap, runId }))

@@ -81,6 +81,9 @@ export function buildCommands(ctx: CommandCtx): CommandMap {
     'graph.table': ({ filter, page, runId, search }: { filter: Filter; page: Page; runId?: number; search?: Search }) =>
       store.table(filter, page, runId, search),
     'graph.count': ({ filter, runId, search }: { filter: Filter; runId?: number; search?: Search }) => store.count(filter, runId, search),
+    'graph.search': ({ filter, search, page, runId }: { filter: Filter; search: Search; page: Page; runId?: number }) =>
+      store.search(filter, search, page, runId),
+    'graph.position': ({ filter, id, runId }: { filter: Filter; id: number; runId?: number }) => store.position(filter, id, runId),
     'graph.slice': ({ filter, cap, runId }: { filter: Filter; cap?: number; runId?: number }) => store.slice(filter, cap, runId),
     'graph.stackRollup': ({ filter, maxChains, runId }: { filter: Filter; maxChains?: number; runId?: number }) =>
       store.stackRollup(filter, maxChains, runId),
