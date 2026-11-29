@@ -63,7 +63,7 @@ function paintMeta(): void {
   els.aa.setAttribute('aria-pressed', String(caseSensitive))
   els.count.textContent = miss ? 'not in the current table'
     : !trimmed() || stale && !rows.length ? ''
-    : total === 0 ? 'no matches' : `${fmt(total)} matches`
+    : total === 0 ? 'no matches' : total === 1 ? '1 match' : `${fmt(total)} matches`
   const i = activeIdx()
   els.pos.textContent = i < 0 ? '' : `${fmt(i + 1)} / ${fmt(total)}`
 }

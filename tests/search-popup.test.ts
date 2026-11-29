@@ -221,7 +221,7 @@ describe('search popup', () => {
     a.resolve({ total: 2, rows: mkRows(2, 10) })
     await vi.advanceTimersByTimeAsync(0)
     expect(rowsEl().map(r => r.dataset.id)).toEqual(['50'])
-    expect(q('.sp-count').textContent).toBe('1 matches')
+    expect(q('.sp-count').textContent).toBe('1 match')
   })
 
   it('loads the next 100 when scrolled near the bottom, until total', async () => {
@@ -346,7 +346,7 @@ describe('search popup', () => {
     re.resolve({ total: 1, rows: mkRows(1, 70) })
     await vi.advanceTimersByTimeAsync(0)
     expect(rowsEl().map(r => r.dataset.id)).toEqual(['70'])
-    expect(q('.sp-count').textContent).toBe('1 matches')
+    expect(q('.sp-count').textContent).toBe('1 match')
   })
 
   it('a near-bottom scroll during an in-flight re-run does not load more', async () => {
