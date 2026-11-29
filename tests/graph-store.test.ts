@@ -978,6 +978,11 @@ describe('GraphStore run id validation', () => {
     await expect(store.position({}, 1, 1.5 as never)).rejects.toThrow('GraphStore: invalid run id')
     await expect(store.table({}, P, NaN as never)).rejects.toThrow('GraphStore: invalid run id')
   })
+  it('rejects non-integer run ids in diffTable', async () => {
+    store = new GraphStore(); await store.ingest(fixture())
+    await expect(store.diffTable('1 OR 1=1' as never, 1)).rejects.toThrow('GraphStore: invalid run id')
+    await expect(store.diffTable(1, 2.5 as never)).rejects.toThrow('GraphStore: invalid run id')
+  })
   it('still accepts a valid integer run id', async () => {
     store = new GraphStore(); const { runId } = await store.ingest(fixture())
     expect((await store.table({}, P, runId)).length).toBe(4)

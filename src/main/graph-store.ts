@@ -947,7 +947,9 @@ export class GraphStore {
   }
 
   async diffTable(runA: number, runB: number, filter: Filter = {}, cap?: number): Promise<DiffRow[]> {
-    const [ca, cb] = await Promise.all([this.nodeCounts(runA, filter), this.nodeCounts(runB, filter)])
+    const ra = this.resolveRun(runA)
+    const rb = this.resolveRun(runB)
+    const [ca, cb] = await Promise.all([this.nodeCounts(ra, filter), this.nodeCounts(rb, filter)])
     const ids = new Set([...ca.keys(), ...cb.keys()])
     const rows: DiffRow[] = []
     for (const id of ids) {
