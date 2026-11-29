@@ -124,4 +124,40 @@ describe('makeRecordJump', () => {
     expect(select).toHaveBeenCalledTimes(1)
     expect(select).toHaveBeenCalledWith(expect.objectContaining({ id: 123460 }), 459)
   })
+  it('a current-page pick right after a pending other-page pick pages again and ends on the right page', async () => {
+    // models main.ts: optimistic tableOffset, epoch-guarded refresh, rendered state set on render
+    const total = 251340
+    let tableOffset = 0
+    let renderedOffset = 0
+    let tableRows = rowsFrom(1, PAGE)
+    let epoch = 0
+    const refresh = async () => {
+      const e = ++epoch
+      const req = tableOffset
+      await new Promise((r) => setTimeout(r, 5))
+      if (e !== epoch) return
+      renderedOffset = req
+      tableRows = rowsFrom(req + 1, PAGE)
+    }
+    const select = vi.fn()
+    const jump = makeRecordJump({
+      position: async (id) => id,
+      total: () => total,
+      offset: () => (tableOffset === renderedOffset ? renderedOffset : NaN),
+      pageSize: PAGE,
+      goTo: async (o) => { tableOffset = o; await refresh() },
+      rows: () => tableRows,
+      select,
+    })
+    const p1 = jump(123456) // page 123000, not drawn
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
+    const p2 = jump(10) // page 0, the page still drawn
+    expect(await p2).toBe(true)
+    expect(await p1).toBe(false)
+    expect(renderedOffset).toBe(0)
+    expect(tableOffset).toBe(0)
+    expect(select).toHaveBeenCalledTimes(1)
+    expect(select).toHaveBeenCalledWith(expect.objectContaining({ id: 10 }), 9)
+    expect(tableRows.some((r) => r.id === 10)).toBe(true)
+  })
 })

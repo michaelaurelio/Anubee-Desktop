@@ -1349,7 +1349,8 @@ async function jumpToPosition(n: number): Promise<void> {
 const jumpToRecord = makeRecordJump({
   position: id => window.anubee.position(tableFilter, id, activeRunId),
   total: () => tableTotal,
-  offset: () => renderedOffset,
+  // NaN while a page load is pending (tableOffset moved, not yet drawn) forces goTo, superseding that render
+  offset: () => (tableOffset === renderedOffset ? renderedOffset : NaN),
   pageSize: TABLE_PAGE,
   goTo: async o => { tableOffset = o; await pageTable() },
   rows: () => tableRows,
