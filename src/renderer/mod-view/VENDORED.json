@@ -1,11 +1,11 @@
 {
-  "anubeeCommit": "db6bad1598965f58f2775ac1e557247167642052",
+  "anubeeCommit": "2f44b4b6350a9cabdee55d0f0125cbd641fa86b1",
   "files": {
     "model.js": "0b9b956a039a608c3462546e06dc578cefc2bfcc346b1a82acaf6b5bea7b60d1",
     "render.js": "e5c8653323729d91c50ccd5a582568ac9d8a0e82052a5ce9bcd678202428c099",
     "templates.json": "628e6018b40520805c4a49b9896a874c27ad5a95978b6a03fa7155141093bd40",
     "tlds.txt": "e3dacf3e69ce20b14f23414f100e2160ffae6fd343ef52d5a3e8f1aac4e96be5",
-    "view.css": "a7d8d1b6314ab747f80f32ed38f3361a7f224bbca0af65f8d2c9a408c09a7d31",
+    "view.css": "ac9fa8dd12709834ddd9f78bdbfc95a7ea81958e48d2cf00e3d01d1699512216",
     "never-hide.json": "e727e43b75cb516110d6a8c51313020ddf0d9edc2a7d2de4e295cb38f4a1def2"
   },
   "fixtures": {
