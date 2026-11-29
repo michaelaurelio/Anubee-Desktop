@@ -14,6 +14,7 @@ let hooks: TableSearchHooks | null = null
 let search: Search | undefined
 let timer: ReturnType<typeof setTimeout> | null = null
 let caseSensitive = false
+let wiring: AbortController | null = null
 
 const el = <T extends HTMLElement>(id: string): T | null => document.getElementById(id) as T | null
 
@@ -46,8 +47,10 @@ export function activeSearch(): Search | undefined {
   return search ? { ...search } : undefined
 }
 
+// Hides the bar and keeps the search. Text typed within the pause is applied
+// first, so closing never drops input.
 export function hideTableSearch(): void {
-  cancelPending()
+  if (timer !== null) applyNow()
   el('tsearch')?.classList.add('hidden')
 }
 
@@ -93,13 +96,16 @@ export function setTableSearchCount(n: number): void {
 }
 
 export function wireTableSearch(h: TableSearchHooks): void {
+  wiring?.abort()
+  wiring = new AbortController()
+  const { signal } = wiring
   hooks = h
   resetState()
   const input = el<HTMLInputElement>('tsearch-input')
   input?.addEventListener('input', () => {
     cancelPending()
     timer = setTimeout(applyNow, SEARCH_DEBOUNCE_MS)
-  })
+  }, { signal })
   input?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault()
@@ -109,13 +115,13 @@ export function wireTableSearch(h: TableSearchHooks): void {
       e.stopPropagation()
       hideTableSearch()
     }
-  })
+  }, { signal })
   el('tsearch-case')?.addEventListener('click', () => {
     caseSensitive = !caseSensitive
     el('tsearch-case')?.setAttribute('aria-pressed', String(caseSensitive))
     applyNow()
-  })
-  el('tsearch-close')?.addEventListener('click', clearTableSearch)
-  el('tsearch-chip-x')?.addEventListener('click', clearTableSearch)
-  el('tsearch-chip-text')?.addEventListener('click', openTableSearch)
+  }, { signal })
+  el('tsearch-close')?.addEventListener('click', clearTableSearch, { signal })
+  el('tsearch-chip-x')?.addEventListener('click', clearTableSearch, { signal })
+  el('tsearch-chip-text')?.addEventListener('click', openTableSearch, { signal })
 }

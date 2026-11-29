@@ -121,12 +121,25 @@ describe('table search', () => {
     expect(apply).toHaveBeenCalledTimes(1)
   })
 
-  it('Esc cancels a pending pause', () => {
+  it('Esc flushes a pending pause, then hides the bar and keeps the chip', () => {
     openTableSearch()
     type($('tsearch-input'), 'maps')
     key($('tsearch-input'), 'Escape')
+    expect(apply).toHaveBeenCalledTimes(1)
+    expect(apply).toHaveBeenLastCalledWith({ text: 'maps', caseSensitive: false })
+    expect(hidden('tsearch')).toBe(true)
+    expect(hidden('tsearch-chip')).toBe(false)
+    expect($('tsearch-chip-text').textContent).toBe('maps')
     vi.advanceTimersByTime(500)
-    expect(apply).not.toHaveBeenCalled()
+    expect(apply).toHaveBeenCalledTimes(1)
+  })
+
+  it('wiring twice on the same DOM applies once per Enter', () => {
+    wireTableSearch({ apply, canOpen: () => true, onOpen })
+    openTableSearch()
+    type($('tsearch-input'), 'maps')
+    key($('tsearch-input'), 'Enter')
+    expect(apply).toHaveBeenCalledTimes(1)
   })
 
   it('clicking the chip text reopens the bar with the query', () => {
