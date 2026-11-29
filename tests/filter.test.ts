@@ -191,7 +191,8 @@ describe('search scope', () => {
     for (const scope of ['all', 'syscall', 'args', 'stack'] as const) {
       const m = searchMatchSql({ text: 'a%b', scope })!
       expect(q(m.select)).toBe(m.params.length)
-      expect(m.params.every((p) => p === '%a\\%b%')).toBe(true)
+      expect(m.params.every((p) => p === '%a\\%b%' || p === 'a%b')).toBe(true)
+      expect(m.params.includes('a%b')).toBe(scope === 'all' || scope === 'args')
       expect(m.select).toMatch(/AS hitWhere/)
       expect(m.select).toMatch(/AS snippet/)
     }

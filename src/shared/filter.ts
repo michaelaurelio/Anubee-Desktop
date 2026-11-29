@@ -171,13 +171,14 @@ const SEARCH_ESCAPE = " ESCAPE '\\'"
 const SCOPES: readonly SearchScope[] = ['all', 'syscall', 'args', 'stack']
 
 /** Normalised search, or null for no search (malformed input counts as none). */
-function normalizeSearch(s: unknown): { like: string; op: 'ILIKE' | 'LIKE'; scope: SearchScope } | null {
+function normalizeSearch(s: unknown): { raw: string; like: string; op: 'ILIKE' | 'LIKE'; scope: SearchScope } | null {
   if (!s || typeof s !== 'object') return null
   const { text, caseSensitive, scope } = s as { text?: unknown; caseSensitive?: unknown; scope?: unknown }
   if (typeof text !== 'string') return null
   const trimmed = text.trim().slice(0, MAX_SEARCH_LEN)
   if (!trimmed) return null
   return {
+    raw: trimmed,
     like: `%${escapeLike(trimmed)}%`,
     op: caseSensitive === true ? 'LIKE' : 'ILIKE',
     scope: SCOPES.includes(scope as SearchScope) ? (scope as SearchScope) : 'all',
@@ -213,23 +214,35 @@ export function searchMatchSql(s?: Search): { select: string; params: unknown[] 
     `coalesce(list_filter(coalesce(java_stack, []), x -> x ${o})[1], ` +
     `list_filter(list_transform(backtrace, b -> b.symbol), s -> s ${o})[1])`
   const sc = n.scope
+  const count = (t: string): number => (t.match(/\?/g) ?? []).length
   const where: string[] = []
-  const snip: string[] = []
+  const snip: { sql: string; params: unknown[] }[] = []
+  const like = (sql: string): void => { snip.push({ sql, params: Array(count(sql)).fill(n.like) }) }
   if (sc === 'all' || sc === 'syscall') {
     where.push(`WHEN ${m.syscall} THEN 'syscall'`)
-    snip.push(`WHEN ${m.syscall} THEN left(syscall, 512)`)
+    like(`WHEN ${m.syscall} THEN left(syscall, 512)`)
     where.push(`WHEN ${m.fn} THEN 'fn'`)
-    snip.push(`WHEN ${m.fn} THEN left(module || '!' || symbol, 512)`)
+    like(`WHEN ${m.fn} THEN left(module || '!' || symbol, 512)`)
   }
   if (sc === 'all' || sc === 'args') {
     where.push(`WHEN (${m.args}) THEN 'args'`)
-    for (const f of ARG_FIELDS) snip.push(`WHEN ${f} ${o} THEN left(${f}, 512)`)
+    // Window the snippet around the match so a hit past char 512 stays visible.
+    const at = n.op === 'LIKE' ? 'strpos(F, ?)' : 'strpos(lower(F), lower(?))'
+    for (const f of ARG_FIELDS) {
+      snip.push({
+        sql: `WHEN ${f} ${o} THEN substr(${f}, greatest(1, ${at.replace('F', f)} - 64), 512)`,
+        params: [n.like, n.raw],
+      })
+    }
   }
   if (sc === 'all' || sc === 'stack') {
     where.push(`WHEN (${m.stack}) THEN 'stack'`)
-    snip.push(`WHEN (${m.stack}) THEN left(${stackSnippet}, 512)`)
+    like(`WHEN (${m.stack}) THEN left(${stackSnippet}, 512)`)
   }
-  const select = `CASE ${where.join(' ')} END AS hitWhere, CASE ${snip.join(' ')} END AS snippet`
-  const count = (select.match(/\?/g) ?? []).length
-  return { select, params: Array(count).fill(n.like) }
+  const whereSql = `CASE ${where.join(' ')} END AS hitWhere`
+  const select = `${whereSql}, CASE ${snip.map((x) => x.sql).join(' ')} END AS snippet`
+  return {
+    select,
+    params: [...Array(count(whereSql)).fill(n.like), ...snip.flatMap((x) => x.params)],
+  }
 }

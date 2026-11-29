@@ -949,6 +949,20 @@ describe('GraphStore.search and position', () => {
     expect(a).toEqual({ total: 2, rows: [expect.objectContaining({ id: 2 })] })
     expect((await store.search({}, { text: 'check_su' }, { limit: 0, offset: 0 })).rows).toHaveLength(1)
   })
+  it('windows the args snippet around a match past char 512 (both case modes)', async () => {
+    const long = 'a'.repeat(700) + 'NeedleHere' + 'b'.repeat(100)
+    const line = JSON.stringify({ type: 'syscall', id: 1, pid: 100, tid: 101, syscall_nr: 56, syscall: 'openat', args: ['0x1'], retval: 0, string_args: { '1': long }, fd_args: {}, decoded_args: {} })
+    dir = mkdtempSync(join(tmpdir(), 'anubee-store-'))
+    const p = join(dir, 'run.jsonl')
+    writeFileSync(p, line + '\n')
+    store = new GraphStore(); await store.ingest(p)
+    for (const [text, caseSensitive] of [['needlehere', false], ['NeedleHere', true]] as const) {
+      const r = await store.search({}, { text, caseSensitive, scope: 'args' }, P)
+      expect(r.rows).toHaveLength(1)
+      expect(r.rows[0].snippet.toLowerCase()).toContain('needlehere')
+      expect(r.rows[0].snippet.length).toBeLessThanOrEqual(512)
+    }
+  })
   it('a blank or malformed search returns nothing, not every row', async () => {
     store = new GraphStore(); await store.ingest(fixture())
     expect(await store.search({}, { text: '   ' }, P)).toEqual({ total: 0, rows: [] })
