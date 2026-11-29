@@ -39,7 +39,8 @@ export function showModal(opts: ModalOpts): void {
 
   backdrop = document.createElement('div')
   backdrop.className = 'modal-backdrop'
-  if (opts.className) backdrop.classList.add(opts.className)
+  const extra = (opts.className ?? '').split(/\s+/).filter(Boolean)
+  if (extra.length) backdrop.classList.add(...extra)
   if (opts.closeOnBackdrop !== false) {
     backdrop.addEventListener('mousedown', e => { if (e.target === backdrop) closeModal() })
   }

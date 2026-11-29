@@ -43,4 +43,17 @@ describe('modal', () => {
     expect(sub.querySelector('b')).toBeNull()
     closeModal()
   })
+  it('space-separated className puts every class on the backdrop', () => {
+    showModal({ title: 'T', render: () => {}, className: 'x-pop big' })
+    const bd = document.querySelector('.modal-backdrop')!
+    expect(bd.classList.contains('x-pop')).toBe(true)
+    expect(bd.classList.contains('big')).toBe(true)
+    closeModal()
+  })
+  it('a whitespace-only className opens the modal normally', () => {
+    showModal({ title: 'T', render: () => {}, className: ' ' })
+    expect(isModalOpen()).toBe(true)
+    expect(document.querySelector('.modal-backdrop')).not.toBeNull()
+    closeModal()
+  })
 })
