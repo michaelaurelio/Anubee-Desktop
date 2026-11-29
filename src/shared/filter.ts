@@ -126,7 +126,7 @@ export function filterToSql(f: Filter): { where: string; params: unknown[] } {
   return { where: clauses.length ? clauses.join(' AND ') : 'TRUE', params }
 }
 
-/** Table search (Ctrl+F): a literal substring match, separate from the funnel Filter. */
+/** Search popup (Ctrl+F): a literal substring match, separate from the funnel Filter. */
 export type SearchScope = 'all' | 'syscall' | 'args' | 'stack'
 export interface Search { text: string; caseSensitive?: boolean; scope?: SearchScope }
 

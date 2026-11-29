@@ -4,7 +4,7 @@ export interface FindKeyHooks {
   blocked: () => boolean
 }
 
-// Ctrl+F (or Cmd+F) opens table search; Ctrl+Shift+F opens graph find.
+// Ctrl+F (or Cmd+F) opens the search popup; Ctrl+Shift+F opens graph find.
 // Alt combinations are left alone.
 export function wireFindKeys(h: FindKeyHooks, target: Document = document): () => void {
   const onKeyDown = (ev: KeyboardEvent): void => {

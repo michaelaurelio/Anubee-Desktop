@@ -37,7 +37,7 @@ describe('wireFindKeys', () => {
     unwire = undefined
   })
 
-  it('Ctrl+F opens table search and prevents the default', () => {
+  it('Ctrl+F opens the search popup and prevents the default', () => {
     const h = hooks()
     unwire = wireFindKeys(h)
     const ev = press(document, 'f', { ctrlKey: true })
