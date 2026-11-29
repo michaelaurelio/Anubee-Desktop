@@ -113,7 +113,7 @@
         border-bottom: 1px solid var(--border-soft); }
 
       #table { width: var(--table-w); flex: 0 0 auto; display: flex; flex-direction: column;
-               overflow: hidden; background: var(--panel); }
+               overflow: hidden; background: var(--panel); position: relative; }
       #table .table-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; }
       /* collapsed-table width is defined once in the redesign CSS block below */
       #table.collapsed .table-scroll { display: none; }
@@ -628,6 +628,23 @@
         padding: 4px 9px; border: 1px solid var(--border); border-radius: 6px;
         background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
       .cols-btn:hover { background: var(--hover); color: var(--text); }
+      /* table search (Ctrl+F): floating bar and header chip */
+      #tsearch { position: absolute; top: 40px; right: 10px; z-index: 5; display: flex; align-items: center; gap: 6px;
+        padding: 4px 6px; background: var(--panel-2); border: 1px solid var(--accent-bd); border-radius: 6px; box-shadow: var(--shadow); }
+      #tsearch .ic { width: 13px; height: 13px; color: var(--muted); flex: 0 0 auto; }
+      #tsearch-input { width: 160px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 4px;
+        color: var(--text); font: 11px var(--mono); padding: 2px 5px; outline: none; }
+      #tsearch-input:focus { border-color: var(--accent-bd); }
+      #tsearch-count { color: var(--muted); font-size: 10px; white-space: nowrap; }
+      #tsearch button { background: transparent; border: 1px solid transparent; border-radius: 4px; color: var(--muted);
+        font-size: 11px; padding: 1px 5px; cursor: pointer; }
+      #tsearch button:hover { background: var(--hover); color: var(--text); }
+      #tsearch-case[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-bd); color: var(--accent-fg); }
+      #tsearch-chip { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; max-width: 40%;
+        padding: 2px 4px 2px 8px; font-size: 11px; color: var(--accent-fg); border: 1px solid var(--accent-bd); border-radius: 10px; }
+      #tsearch-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; font-family: var(--mono); }
+      #tsearch-chip-x { background: transparent; border: 0; color: inherit; cursor: pointer; font-size: 12px; line-height: 1; padding: 0 3px; }
+      #tsearch-chip:not(.hidden) + .cols-btn { margin-left: 8px; }
       /* selected master-table row */
       #table tr.sel td { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent-fg); }
       /* right-panel close */
@@ -811,7 +828,15 @@
             <button id="pager-next" class="icon-btn" title="next page"><svg class="ic" viewBox="0 0 24 24"><use href="#i-cr"/></svg></button>
             <button id="pager-last" class="icon-btn" title="last page"><svg class="ic" viewBox="0 0 24 24"><use href="#i-cfr"/></svg></button>
           </div>
+          <span id="tsearch-chip" class="hidden"><span id="tsearch-chip-text" title="edit the search"></span><button id="tsearch-chip-x" title="clear the search" aria-label="clear the search">&times;</button></span>
           <button id="cols-btn" class="cols-btn" title="choose columns"><svg class="ic" viewBox="0 0 24 24"><use href="#i-cols"/></svg> columns</button>
+        </div>
+        <div id="tsearch" class="hidden">
+          <svg class="ic" viewBox="0 0 24 24"><use href="#i-search"/></svg>
+          <input id="tsearch-input" type="text" maxlength="1024" placeholder="search rows" aria-label="search rows" spellcheck="false" />
+          <span id="tsearch-count"></span>
+          <button id="tsearch-case" type="button" aria-pressed="false" title="match case">Aa</button>
+          <button id="tsearch-close" type="button" title="clear the search" aria-label="clear the search">&times;</button>
         </div>
         <div id="table-skeleton" class="hidden">
           <div class="sk-row"><span class="sk" style="width:22%"></span><span class="sk" style="width:40%"></span><span class="sk" style="width:15%"></span></div>
