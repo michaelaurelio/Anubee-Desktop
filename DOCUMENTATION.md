@@ -204,24 +204,43 @@ chrome-bar + File-dropdown + segmented switch + separate filter bar.
     `src/shared/filter.ts`) narrows the events that **both** the table and
     the graph are built from. A row click draws its graph slice from the
     filter (`filterForRow`) only.
-  - **Search** (Ctrl+F, `#tsearch`, `Search` / `searchToSql`,
-    `src/renderer/table-search.ts`) narrows only the **table rows**, inside
-    the filtered rows (filter AND search). It is temporary: it applies only
-    while its bar is open, 250 ms after typing stops or at once on Enter.
-    Closing the bar (Esc or `×`) clears it and the table returns to the
-    filtered rows. Ctrl+F reopens it with the last text and re-applies it.
-    It never reaches a graph, flame, diff or node query. It is a literal,
-    case-insensitive substring (`Aa` toggles case) over the syscall name,
-    stack frames, args and the funcs callee. Matches are marked in the rows,
-    with an `in backtrace` / `in args` tag where the hit is not visible. The
-    pager reads `1-N / N of M` (M = filtered rows).
+  - **Search** (Ctrl+F, `Search` / `searchToSql` in `src/shared/filter.ts`,
+    `src/renderer/search-popup.ts`, `src/renderer/record-jump.ts`) opens a
+    centered **Search records** popup that looks *inside the filtered rows*
+    (filter AND search) and jumps the table to a picked record. It never
+    changes the table or the graph. The header reads `in filter <text> · N
+    rows` (or `no filter · N rows`) with a close `×`. Below it are the input
+    with one `Aa` (match case) toggle, a scope switch (`all` · `syscall` ·
+    `args` · `stack`; `syscall` reads `fn` on a function-trace run), a
+    `<N> matches` count (or `no matches`), the result list and a footer with
+    `↑ ↓ move · Enter / click jump · Esc close` and the position `<i> / <N>`.
+    Only the result list scrolls. The match is a literal, case-insensitive
+    substring over the syscall name or callee, args and stack frames; each
+    result shows its id, tid, label, a snippet with the match marked, and
+    where it matched. Results run 250 ms after typing stops, or at once on
+    Enter; 100 load at a time and more load as the list scrolls to the bottom.
+  - **Jump.** `↑` / `↓` move the highlight; Enter or a click jumps and the
+    popup stays open. The jump finds the record's row position in the
+    filtered table (`table_position`), moves the table to the 500-row page
+    holding it, selects and flashes the row, and the inspector and graph
+    update as for a row click. If the record is no longer in the table the
+    popup shows `not in the current table`.
+  - **Popup lifetime.** Esc or `×` closes it; a click on the backdrop does
+    not. The text, case, scope and highlighted record persist across
+    close and reopen. Loading another run drops the highlight. While open it
+    re-runs whenever the table's run or filter changes. Ctrl+F is ignored in
+    the Libraries view and expands a collapsed table first.
   - **Find** (Ctrl+Shift+F, `#gfind`, `src/renderer/graph-find.ts`) rings
     matching nodes on the drawn graph and pans between them (`‹` `›`). It
-    narrows nothing and never queries the database.
+    narrows nothing and never queries the database. Ctrl+Shift+F is blocked
+    while the Search popup (or any modal) is open.
 
-  Search and Find bars are independent; both can be open at once. MCP:
-  `list_events` / `count_events` take a `filter` and an optional `search`;
-  graph tools take only a `filter`; `get_view` reports both.
+  A `Filter` never carries a search, and no graph, flame, diff or node query
+  receives one. MCP: `list_events` / `count_events` take only a `filter`
+  (`limit` max 500); `search_events` takes a `search` plus an optional
+  `filter` and returns the snippet and where it matched; `table_position`
+  gives a record's 1-based row in the filtered table; `get_view.search` is
+  `{ text, caseSensitive, scope, open, activeId }` or `null`.
 
 - **Modals.** Export and Diff now open as modals from their rail buttons
   (`#export-btn`, `#diff-btn`), joining Capture, Rules, and Suggestions as
