@@ -8,9 +8,12 @@ export interface FindKeyHooks {
 // Alt combinations are left alone.
 export function wireFindKeys(h: FindKeyHooks, target: Document = document): () => void {
   const onKeyDown = (ev: KeyboardEvent): void => {
-    const key = typeof ev.key === 'string' ? ev.key.toLowerCase() : ''
-    const isF = ev.code === 'KeyF' || key === 'f'
-    if (!isF || !(ev.ctrlKey || ev.metaKey) || ev.altKey) return
+    if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return
+    const key = typeof ev.key === 'string' ? ev.key : ''
+    // A typed Latin letter decides on its own (Dvorak Ctrl+U sits on the KeyF
+    // position). Non-Latin layouts and missing keys fall back to the physical key.
+    const isF = /^[a-z]$/i.test(key) ? key.toLowerCase() === 'f' : ev.code === 'KeyF'
+    if (!isF) return
     if (h.blocked()) return
     ev.preventDefault()
     if (ev.shiftKey) h.onGraphFind()

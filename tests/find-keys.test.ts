@@ -103,6 +103,32 @@ describe('wireFindKeys', () => {
     expect(ev.defaultPrevented).toBe(false)
   })
 
+  it('ignores a typed letter other than f even when the physical key is F (Dvorak Ctrl+U)', () => {
+    const h = hooks()
+    unwire = wireFindKeys(h)
+    const ev = press(document, 'u', { ctrlKey: true, code: 'KeyF' })
+    expect(h.onFind).not.toHaveBeenCalled()
+    expect(h.onGraphFind).not.toHaveBeenCalled()
+    expect(ev.defaultPrevented).toBe(false)
+  })
+
+  it('falls back to the physical key for a non-Latin layout (Cyrillic a on KeyF)', () => {
+    const h = hooks()
+    unwire = wireFindKeys(h)
+    const ev = press(document, 'а', { ctrlKey: true, code: 'KeyF' })
+    expect(h.onFind).toHaveBeenCalledTimes(1)
+    expect(ev.defaultPrevented).toBe(true)
+  })
+
+  it('Ctrl+Shift+f with a lowercase key routes to graph find', () => {
+    const h = hooks()
+    unwire = wireFindKeys(h)
+    const ev = press(document, 'f', { ctrlKey: true, shiftKey: true })
+    expect(h.onGraphFind).toHaveBeenCalledTimes(1)
+    expect(h.onFind).not.toHaveBeenCalled()
+    expect(ev.defaultPrevented).toBe(true)
+  })
+
   it('tolerates a keydown event with no key value', () => {
     const h = hooks()
     unwire = wireFindKeys(h)
