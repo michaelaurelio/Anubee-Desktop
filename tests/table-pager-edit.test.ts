@@ -144,15 +144,3 @@ describe('flashTableRow', () => {
     expect([...rows].some(r => r.classList.contains('flash'))).toBe(false)
   })
 })
-
-describe('renderPager ofTotal', () => {
-  it('shows the filter-only total only when given', () => {
-    document.body.innerHTML = '<span id="pager-range"></span><span id="pager-of" class="hidden"></span>'
-    renderPager(0, 37, 37, 500, 4812)
-    expect(document.getElementById('pager-range')!.textContent).toBe('1–37 / 37')
-    expect(document.getElementById('pager-of')!.textContent).toBe('of 4812')
-    expect(document.getElementById('pager-of')!.classList.contains('hidden')).toBe(false)
-    renderPager(0, 37, 37, 500)
-    expect(document.getElementById('pager-of')!.classList.contains('hidden')).toBe(true)
-  })
-})

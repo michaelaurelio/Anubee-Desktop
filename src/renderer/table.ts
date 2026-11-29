@@ -1,5 +1,4 @@
 import type { TableRow } from '@shared/table'
-import { MAX_SEARCH_LEN, type Search } from '@shared/filter'
 import { ALL_COLUMNS, type ColumnKey } from './columns'
 import { javaLeaf, nativeLeaf, formatDuration } from './call-site'
 
@@ -71,58 +70,6 @@ const TEXT: Partial<Record<ColumnKey, (r: TableRow) => string>> = {
   arg: r => r.arg,
 }
 
-// Normalise like the SQL side: trim, cap the length; blank means no search.
-function normalizeQuery(query: string): string {
-  return typeof query === 'string' ? query.trim().slice(0, MAX_SEARCH_LEN) : ''
-}
-
-// Compile the literal-match RegExp once; null for a blank query. Metacharacters
-// are escaped, so the user text can never act as a pattern.
-function compileQuery(query: string, caseSensitive: boolean): RegExp | null {
-  const q = normalizeQuery(query)
-  if (!q) return null
-  return new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseSensitive === true ? 'g' : 'gi')
-}
-
-// Columns whose content the SQL search checks (see matchParts in shared/filter).
-const SEARCHED: ReadonlySet<ColumnKey> = new Set<ColumnKey>(
-  ['syscall', 'callSite', 'topJava', 'topNative', 'fn', 'caller', 'arg'])
-
-export function markMatches(el: HTMLElement, query: string, caseSensitive: boolean): number {
-  const re = compileQuery(query, caseSensitive)
-  return re ? markWith(el, re) : 0
-}
-
-// Wrap every match inside `el`'s text nodes in a <mark>. Text nodes only (never
-// innerHTML); offsets come from the original string, so length-changing
-// lowercasing cannot skew them.
-function markWith(el: HTMLElement, re: RegExp): number {
-  const texts: Text[] = []
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) texts.push(n as Text)
-  let count = 0
-  for (const node of texts) {
-    const text = node.data
-    const frag = document.createDocumentFragment()
-    let last = 0
-    let found = false
-    re.lastIndex = 0
-    for (let m = re.exec(text); m; m = re.exec(text)) {
-      found = true
-      if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)))
-      const mark = document.createElement('mark')
-      mark.textContent = m[0]
-      frag.appendChild(mark)
-      last = m.index + m[0].length
-      count++
-    }
-    if (!found) continue
-    if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)))
-    node.replaceWith(frag)
-  }
-  return count
-}
-
 // Render the master table. Cells that carry structure (callSite, tags, elapsed,
 // retval) build child elements; the rest set textContent. `elapsedMax` scales
 // the funcs duration bar (pass the visible page's max elapsed, or 0 to hide bars).
@@ -132,9 +79,7 @@ export function renderTable(
   onSelect: (row: TableRow) => void,
   badgeFor: (row: TableRow) => string = () => '',
   elapsedMax = 0,
-  search?: Search,
 ): void {
-  const re = search ? compileQuery(search.text, search.caseSensitive === true) : null
   const host = document.querySelector<HTMLElement>('#table .table-scroll')
   if (!host) return
   host.innerHTML = ''
@@ -168,14 +113,6 @@ export function renderTable(
         const c = TEXT[key]?.(r) ?? ''
         td.textContent = c
         if (c) td.title = c
-      }
-    }
-    if (re) {
-      let total = 0
-      columns.forEach((key, i) => { if (SEARCHED.has(key)) total += markWith(tr.cells[i], re) })
-      if (total === 0 && r.searchHit && (r.searchHit.stack || r.searchHit.args)) {
-        const cell = tr.querySelector<HTMLElement>('td.col-callSite') ?? tr.cells[tr.cells.length - 1]
-        cell?.appendChild(span('search-pill', r.searchHit.stack ? 'in backtrace' : 'in args'))
       }
     }
     tr.style.cursor = 'pointer'

@@ -76,18 +76,11 @@ export function wireRangeEdit(o: RangeEditOpts): void {
 }
 
 // Paint the table-header pager: range text plus first/prev/next/last state.
-// ofTotal is the unsearched row count, shown muted after the range while a
-// search narrows the table; omitted, the #pager-of label is hidden.
 // Missing elements are skipped.
-export function renderPager(offset: number, pageLen: number, total: number, pageSize: number, ofTotal?: number): void {
+export function renderPager(offset: number, pageLen: number, total: number, pageSize: number): void {
   const rng = document.getElementById('pager-range')
   const btn = (id: string) => document.getElementById(id) as HTMLButtonElement | null
   if (rng) rng.textContent = total === 0 ? '0 / 0' : `${offset + 1}–${offset + pageLen} / ${total}`
-  const of = document.getElementById('pager-of')
-  if (of) {
-    of.textContent = ofTotal === undefined ? '' : `of ${ofTotal}`
-    of.classList.toggle('hidden', ofTotal === undefined)
-  }
   const atStart = offset <= 0
   const atEnd = offset + pageSize >= total
   const first = btn('pager-first'), prev = btn('pager-prev'), next = btn('pager-next'), last = btn('pager-last')

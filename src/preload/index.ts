@@ -18,9 +18,9 @@ contextBridge.exposeInMainWorld('anubee', {
   respondClose: (action: 'close' | 'cancel') => ipcRenderer.send('app:closeResponse', action),
   copyToClipboard: (text: string) => ipcRenderer.invoke('clipboard:write', text),
   runs: () => ipcRenderer.invoke('graph:runs'),
-  table: (filter: Filter, page: { limit: number; offset: number }, runId?: number, search?: Search) =>
-    ipcRenderer.invoke('graph:table', filter, page, runId, search),
-  count: (filter: Filter, runId?: number, search?: Search) => ipcRenderer.invoke('graph:count', filter, runId, search),
+  table: (filter: Filter, page: { limit: number; offset: number }, runId?: number) =>
+    ipcRenderer.invoke('graph:table', filter, page, runId),
+  count: (filter: Filter, runId?: number) => ipcRenderer.invoke('graph:count', filter, runId),
   search: (filter: Filter, search: Search, page: { limit: number; offset: number }, runId?: number) =>
     ipcRenderer.invoke('graph:search', filter, search, page, runId),
   position: (filter: Filter, id: number, runId?: number) => ipcRenderer.invoke('graph:position', filter, id, runId),

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { filterToSql, MAX_SEARCH_LEN, searchToSql, searchHitSql, searchMatchSql, escapeLike } from '@shared/filter'
+import { filterToSql, MAX_SEARCH_LEN, searchToSql, searchMatchSql, escapeLike } from '@shared/filter'
 import type { Filter } from '@shared/filter'
 
 // Pinned output of filterToSql({ text }); the search refactor must not change it.
@@ -146,18 +146,9 @@ describe('searchToSql', () => {
     expect(escapeLike('a_b%c\\d')).toBe('a\\_b\\%c\\\\d')
     expect(searchToSql({ text: '50%' }).params[0]).toBe('%50\\%%')
   })
-  it('searchHitSql is null without a search, else two aliased columns over 9 params', () => {
-    expect(searchHitSql(undefined)).toBeNull()
-    expect(searchHitSql({ text: ' ' })).toBeNull()
-    const h = searchHitSql({ text: 'x' })!
-    expect(h.select).toContain('AS hitStack')
-    expect(h.select).toContain('AS hitArgs')
-    expect(h.params).toEqual(Array(9).fill('%x%'))
-  })
   it('malformed input is no search and never throws', () => {
     for (const s of [{ text: 42 }, null, 'x', 7, {}, { text: null }] as unknown[]) {
       expect(searchToSql(s as never)).toEqual({ where: 'TRUE', params: [] })
-      expect(searchHitSql(s as never)).toBeNull()
     }
   })
   it('a non-boolean caseSensitive behaves as case-insensitive', () => {
@@ -169,11 +160,6 @@ describe('searchToSql', () => {
     expect(MAX_SEARCH_LEN).toBe(1024)
     const r = searchToSql({ text: 'a'.repeat(5000) })
     expect(r.params[0]).toBe('%' + 'a'.repeat(1024) + '%')
-    expect(searchHitSql({ text: 'a'.repeat(5000) })!.params[0]).toBe('%' + 'a'.repeat(1024) + '%')
-  })
-  it('hit flags are coalesced so they are never NULL', () => {
-    const h = searchHitSql({ text: 'x' })!
-    expect(h.select).toMatch(/^coalesce\(.*, false\) AS hitStack, coalesce\(.*, false\) AS hitArgs$/)
   })
   it("every placeholder carries ESCAPE '\\'", () => {
     const w = searchToSql({ text: 'x' }).where

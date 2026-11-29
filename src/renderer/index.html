@@ -135,9 +135,6 @@
 
       .resize-handle { width: 5px; flex: 0 0 auto; background: var(--border); cursor: col-resize; position: relative; }
       .resize-handle::after { content: ''; position: absolute; inset: 0 -3px; }
-      #table mark { background: var(--accent-soft); color: var(--accent-fg); border-radius: 2px; }
-      .search-pill { display:inline-block; margin-left:6px; padding:0 5px; font-size:10px; line-height:14px;
-                     color:var(--accent-fg); border:1px solid var(--accent-bd); border-radius:8px; white-space:nowrap; }
       .resize-handle:hover { background: var(--accent-bd); }
 
       #view { flex: 1 1 auto; position: relative; background: var(--surface); overflow: hidden; }
@@ -648,7 +645,6 @@
       .pager .rng { font: 11px var(--mono); color: var(--muted); padding: 0 4px; }
       .pager #pager-range { cursor: text; border: 1px dashed transparent; border-radius: 4px; }
       .pager #pager-range:hover { border-color: var(--border); color: var(--text); }
-      .pager-of { color: var(--muted); }
       .pager-edit { display: inline-flex; align-items: center; gap: 4px; }
       #pager-input { width: 8ch; background: var(--input-bg); border: 1px solid var(--accent); border-radius: 4px;
         color: var(--text); font: 11px var(--mono); padding: 2px 5px; outline: none; }
@@ -658,18 +654,6 @@
         padding: 4px 9px; border: 1px solid var(--border); border-radius: 6px;
         background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
       .cols-btn:hover { background: var(--hover); color: var(--text); }
-      /* table search (Ctrl+F): floating bar; open = search applied */
-      #tsearch { position: absolute; top: 40px; right: 10px; z-index: 5; display: flex; align-items: center; gap: 6px;
-        padding: 4px 6px; background: var(--panel-2); border: 1px solid var(--accent-bd); border-radius: 6px; box-shadow: var(--shadow); }
-      #tsearch .ic { width: 13px; height: 13px; color: var(--muted); flex: 0 0 auto; }
-      #tsearch-input { width: 160px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 4px;
-        color: var(--text); font: 11px var(--mono); padding: 2px 5px; outline: none; }
-      #tsearch-input:focus { border-color: var(--accent-bd); }
-      #tsearch-count { color: var(--muted); font-size: 10px; white-space: nowrap; }
-      #tsearch button { background: transparent; border: 1px solid transparent; border-radius: 4px; color: var(--muted);
-        font-size: 11px; padding: 1px 5px; cursor: pointer; }
-      #tsearch button:hover { background: var(--hover); color: var(--text); }
-      #tsearch-case[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-bd); color: var(--accent-fg); }
       /* graph find (Ctrl+Shift+F): floating bar at the top centre of the graph */
       #gfind { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 6px;
         padding: 4px 6px; background: var(--panel-2); border: 1px solid var(--accent-bd); border-radius: 6px; box-shadow: var(--shadow); }
@@ -862,18 +846,10 @@
             <button id="pager-prev" class="icon-btn" title="previous page"><svg class="ic" viewBox="0 0 24 24"><use href="#i-cl"/></svg></button>
             <span class="rng" id="pager-range" title="click to jump to a row">0 / 0</span>
             <span id="pager-edit" class="pager-edit hidden"><input id="pager-input" type="text" inputmode="numeric" size="8" aria-label="jump to row" /><span id="pager-total" class="rng"></span></span>
-            <span id="pager-of" class="rng pager-of hidden"></span>
             <button id="pager-next" class="icon-btn" title="next page"><svg class="ic" viewBox="0 0 24 24"><use href="#i-cr"/></svg></button>
             <button id="pager-last" class="icon-btn" title="last page"><svg class="ic" viewBox="0 0 24 24"><use href="#i-cfr"/></svg></button>
           </div>
           <button id="cols-btn" class="cols-btn" title="choose columns"><svg class="ic" viewBox="0 0 24 24"><use href="#i-cols"/></svg> columns</button>
-        </div>
-        <div id="tsearch" class="hidden">
-          <svg class="ic" viewBox="0 0 24 24"><use href="#i-search"/></svg>
-          <input id="tsearch-input" type="text" maxlength="1024" placeholder="search rows" aria-label="search rows" spellcheck="false" />
-          <span id="tsearch-count"></span>
-          <button id="tsearch-case" type="button" aria-pressed="false" title="match case">Aa</button>
-          <button id="tsearch-close" type="button" title="close and clear the search (Esc)" aria-label="close and clear the search">&times;</button>
         </div>
         <div id="table-skeleton" class="hidden">
           <div class="sk-row"><span class="sk" style="width:22%"></span><span class="sk" style="width:40%"></span><span class="sk" style="width:15%"></span></div>

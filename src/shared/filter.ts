@@ -233,14 +233,3 @@ export function searchMatchSql(s?: Search): { select: string; params: unknown[] 
   const count = (select.match(/\?/g) ?? []).length
   return { select, params: Array(count).fill(n.like) }
 }
-
-/** Per-row hit flags (stack match, args match) for a search; null when there is no search. */
-export function searchHitSql(s?: Search): { select: string; params: unknown[] } | null {
-  const n = normalizeSearch(s)
-  if (!n) return null
-  const m = matchParts(n.op, SEARCH_ESCAPE)
-  return {
-    select: `coalesce(${m.stack}, false) AS hitStack, coalesce(${m.args}, false) AS hitArgs`,
-    params: Array(9).fill(n.like),
-  }
-}

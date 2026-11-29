@@ -30,8 +30,7 @@ import { renderFlame } from './flame-view'
 import { buildFlame } from '@shared/flame-shape'
 import { GRAPH_SLICE_CAP, FLAME_CHAIN_CAP, FLAME_NODE_CAP } from '@shared/caps'
 import type { GraphSlice } from '@shared/graph-shape'
-import type { Filter, Search } from '@shared/filter'
-import { activeSearch, resetTableSearch, setTableSearchCount } from './table-search'
+import type { Filter } from '@shared/filter'
 import { wireSearchPopup, openSearchPopup, isSearchPopupOpen, refreshSearchPopup, searchPopupState } from './search-popup'
 import { makeRecordJump } from './record-jump'
 import { wireFindKeys } from './find-keys'
@@ -273,8 +272,6 @@ let tableFilterText = ''
 let tableRows: TableRow[] = [] // rows the table last rendered, for the record jump
 let renderedRunId: number | undefined // run + filter of the previous render, to spot a changed table
 let renderedFilterKey: string | undefined
-// The search the table last rendered with; kept apart from tableFilter so it can never reach a graph query.
-let tableSearch: Search | undefined
 const tableEpoch = makeEpoch() // drops a slower, older table fetch that resolves after a newer one
 const selEpoch = makeEpoch() // guards stale-async paints across row-select / node-tap / canvas-clear
 let currentLayout: ColumnLayout = parseLayout(activeEngine, savedColumns(activeEngine))
@@ -294,30 +291,27 @@ function tableBadgeFor(row: TableRow): string {
 
 // Paging (prev / next / first / last / jump) passes tableFilter so it only moves
 // the page window: omni-bar text not yet applied must not slip in under a stale total.
-async function refreshTable(explicitFilter?: Filter, search: Search | undefined = activeSearch()): Promise<void> {
+async function refreshTable(explicitFilter?: Filter): Promise<void> {
   const fresh = explicitFilter === undefined
   const filter = explicitFilter ?? currentFilter()
   const filterText = fresh ? currentFilterText() : tableFilterText
   const e = tableEpoch.bump()
-  const [rows, total, ofTotal] = await Promise.all([
-    window.anubee.table(filter, { limit: TABLE_PAGE, offset: tableOffset }, activeRunId, search),
-    window.anubee.count(filter, activeRunId, search),
-    search ? window.anubee.count(filter, activeRunId) : Promise.resolve(undefined),
+  const [rows, total] = await Promise.all([
+    window.anubee.table(filter, { limit: TABLE_PAGE, offset: tableOffset }, activeRunId),
+    window.anubee.count(filter, activeRunId),
   ])
   if (!tableEpoch.isCurrent(e)) return // a newer refresh superseded this one; it owns the repaint
   tableFilter = filter
   tableFilterText = filterText
-  tableSearch = search
   tableTotal = total
   tableRows = rows
   currentLayout = parseLayout(activeEngine, savedColumns(activeEngine))
   const elapsedMax = rows.reduce((m, r) => Math.max(m, r.elapsed ?? 0), 0)
-  renderTable(rows, currentLayout.columns, selectRow, tableBadgeFor, elapsedMax, search)
+  renderTable(rows, currentLayout.columns, selectRow, tableBadgeFor, elapsedMax)
   const scroll = document.querySelector<HTMLElement>('#table .table-scroll')
   if (scroll) { applyWidths(scroll, currentLayout.widths); wireColGrips(scroll) }
   if (selectedRowId !== undefined) highlightTableRow(selectedRowId) // survive paging/filter/column re-render
-  renderPager(tableOffset, rows.length, total, TABLE_PAGE, ofTotal)
-  setTableSearchCount(search ? total : undefined) // no search: clear a stale count
+  renderPager(tableOffset, rows.length, total, TABLE_PAGE)
   const filterKey = JSON.stringify(filter)
   if (renderedRunId !== activeRunId || renderedFilterKey !== filterKey) {
     const runChanged = renderedRunId !== activeRunId
@@ -327,10 +321,9 @@ async function refreshTable(explicitFilter?: Filter, search: Search | undefined 
   }
 }
 
-// Pager moves: keep the rendered filter, but use the search as currently applied
-// (not the last rendered one) so a superseded or cleared search is never repainted.
+// Pager moves: keep the rendered filter, so omni-bar text not yet applied cannot slip in.
 function pageTable(): Promise<void> {
-  return refreshTable(tableFilter, activeSearch())
+  return refreshTable(tableFilter)
 }
 
 // Wire drag-resize + double-click-to-autofit on each column's grip. Window-level
@@ -1223,8 +1216,6 @@ window.anubee.onLoaded(s => {
   currentNode = undefined // a prior run's open node / drawn graph no longer applies
   graphDrawn = false
   graphFilter = {}
-  resetTableSearch()
-  tableSearch = undefined
   closeGraphFind()
   document.getElementById('empty-state')?.classList.add('hidden')
   showTablePanel(true)

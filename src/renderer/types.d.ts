@@ -26,8 +26,8 @@ declare global {
       respondClose(action: 'close' | 'cancel'): void
       copyToClipboard(text: string): Promise<void>
       runs(): Promise<{ runId: number; file: string; ingestedAt: string; eventCount: number }[]>
-      table(filter: Filter, page: { limit: number; offset: number }, runId?: number, search?: Search): Promise<TableRow[]>
-      count(filter: Filter, runId?: number, search?: Search): Promise<number>
+      table(filter: Filter, page: { limit: number; offset: number }, runId?: number): Promise<TableRow[]>
+      count(filter: Filter, runId?: number): Promise<number>
       search(filter: Filter, search: Search, page: { limit: number; offset: number }, runId?: number): Promise<SearchPage>
       position(filter: Filter, id: number, runId?: number): Promise<number>
       slice(filter: Filter, cap?: number, runId?: number): Promise<GraphSlice>

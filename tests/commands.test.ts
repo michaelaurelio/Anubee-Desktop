@@ -38,16 +38,6 @@ describe('buildCommands', () => {
     }
   })
 
-  it('graph.table and graph.count forward the search', async () => {
-    const store = new GraphStore(); await store.ingest(fixture())
-    const cmd = buildCommands({ store, runFileOf: () => ({ file: '' }) })
-    const page = { limit: 500, offset: 0 }
-    const s = { text: '/proc/self' }
-    expect(await cmd['graph.table']({ filter: {}, page, search: s })).toEqual(await store.table({}, page, undefined, s))
-    expect(await cmd['graph.count']({ filter: {} })).toBe(2)
-    expect(await cmd['graph.count']({ filter: {}, search: s })).toBe(1)
-  })
-
   it('graph.search and graph.position match the store', async () => {
     const store = new GraphStore(); await store.ingest(fixture())
     const cmd = buildCommands({ store, runFileOf: () => ({ file: '' }) })

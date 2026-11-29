@@ -1,7 +1,7 @@
 import { openSync, readSync, closeSync, existsSync } from 'node:fs'
 import { DuckDBInstance, type DuckDBConnection, type DuckDBValue } from '@duckdb/node-api'
 import type { SyscallEvent, CoverageEvent, FuncEvent } from '@shared/events'
-import { filterToSql, searchToSql, searchHitSql, searchMatchSql, type Filter, type Search } from '@shared/filter'
+import { filterToSql, searchToSql, searchMatchSql, type Filter, type Search } from '@shared/filter'
 import type { SearchPage } from '@shared/search'
 import { capSlice, labelForId, mergeGraphs, setsFromChain, type GraphNode, type GraphEdge, type GraphSlice, type HighlightSets } from '@shared/graph-shape'
 import type { TableRow } from '@shared/table'
@@ -332,18 +332,11 @@ export class GraphStore {
     filter: Filter,
     page: { limit: number; offset: number },
     runId?: number,
-    search?: Search,
   ): Promise<TableRow[]> {
     const rid = this.resolveRun(runId)
     const limit = Math.max(0, Math.trunc(page.limit))
     const offset = Math.max(0, Math.trunc(page.offset))
     const { where, params } = filterToSql(filter)
-    // The search narrows the table only (ANDed with the filter); hit flags say
-    // where it matched. searchHitSql's null-ness is the single "is there a search" test.
-    const { where: sWhere, params: sParams } = searchToSql(search)
-    const hit = searchHitSql(search)
-    const hitOf = (r: Record<string, unknown>) =>
-      hit ? { searchHit: { stack: Boolean(r.hitStack), args: Boolean(r.hitArgs) } } : {}
     if (this.engineOf(rid) === 'funcs') {
       // Calls are filtered in a CTE (single ev scope, so the shared filter's
       // unqualified columns stay unambiguous), then each call LEFT JOINs the
@@ -351,21 +344,20 @@ export class GraphStore {
       // unique per invocation, so the join is 1:1 (recursion/reentrancy included);
       // a call with no return folds to null.
       const rows = await this.rows(
-        `WITH calls AS (SELECT *${hit ? `, ${hit.select}` : ''} FROM ev WHERE run_id = ${rid} AND type = 'call' AND span IS NULL AND (${where}) AND (${sWhere}))
+        `WITH calls AS (SELECT * FROM ev WHERE run_id = ${rid} AND type = 'call' AND span IS NULL AND (${where}))
          SELECT c.id AS id, c.tid AS tid,
            c.module || '!' || c.symbol AS fn,
            regexp_replace(c.backtrace[2].symbol, '\\+0x[0-9a-fA-F]+$', '') AS caller,
            r.retval AS retval, r.elapsed_ns AS elapsed,
            coalesce(nullif(array_to_string(map_values(c.string_args), ' '), ''),
-                    nullif(array_to_string(c.args, ' '), '')) AS arg${hit ? ', c.hitStack, c.hitArgs' : ''}
+                    nullif(array_to_string(c.args, ' '), '')) AS arg
          FROM calls c LEFT JOIN ev r ON r.run_id = ${rid} AND r.type = 'return' AND r.span IS NULL AND r.id = c.id
-         ORDER BY c.id LIMIT ${limit} OFFSET ${offset}`, [...(hit?.params ?? []), ...params, ...sParams])
+         ORDER BY c.id LIMIT ${limit} OFFSET ${offset}`, params)
       return rows.map(r => ({
         id: num(r.id)!, tid: num(r.tid)!, engine: 'func' as const,
         syscall: '', retval: num(r.retval), hasJava: false, topJava: null, topNative: null,
         arg: (r.arg as string | null) ?? '',
         fn: r.fn as string, caller: (r.caller as string | null) ?? null, elapsed: num(r.elapsed),
-        ...hitOf(r),
       }))
     }
     const rows = await this.rows(
@@ -379,11 +371,11 @@ export class GraphStore {
            nullif(array_to_string(map_values(fd_args), ' '), ''),
            nullif(array_to_string(map_values(decoded_args), ' '), ''),
            nullif(array_to_string(args, ' '), '')
-         ) AS arg${hit ? `, ${hit.select}` : ''}
-       FROM ev WHERE run_id = ${rid} AND type = 'syscall' AND span IS NULL AND (${where}) AND (${sWhere})
+         ) AS arg
+       FROM ev WHERE run_id = ${rid} AND type = 'syscall' AND span IS NULL AND (${where})
        ORDER BY id
        LIMIT ${limit} OFFSET ${offset}`,
-      [...(hit?.params ?? []), ...params, ...sParams],
+      params,
     )
     return rows.map(r => ({
       id: num(r.id)!,
@@ -395,7 +387,6 @@ export class GraphStore {
       topJava: (r.topJava as string | null) ?? null,
       topNative: (r.topNative as string | null) ?? null,
       arg: (r.arg as string | null) ?? '',
-      ...hitOf(r),
     }))
   }
 
@@ -454,12 +445,9 @@ export class GraphStore {
 
   // Total events matching the filter. The table page is a capped window over
   // this, so the renderer shows "first N of <count>" when the two diverge.
-  async count(filter: Filter = {}, runId?: number, search?: Search): Promise<number> {
+  async count(filter: Filter = {}, runId?: number): Promise<number> {
     const rid = this.resolveRun(runId)
-    const { where: fWhere, params: fParams } = filterToSql(filter)
-    const { where: sWhere, params: sParams } = searchToSql(search)
-    const where = `(${fWhere}) AND (${sWhere})`
-    const params = [...fParams, ...sParams]
+    const { where, params } = filterToSql(filter)
     if (this.engineOf(rid) === 'funcs') {
       return this.scalar(
         `SELECT count(*) n FROM ev WHERE run_id = ${rid} AND type = 'call' AND span IS NULL AND ${where}`, params)

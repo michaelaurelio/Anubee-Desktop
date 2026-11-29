@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from 'vitest'
-import { renderTable, markMatches } from '../src/renderer/table'
+import { renderTable } from '../src/renderer/table'
 import type { TableRow } from '@shared/table'
 
 const row: TableRow = {
@@ -116,67 +116,5 @@ describe('tag chips', () => {
     expect(chips.map(c => c.textContent)).toEqual(['ROOT', 'HOOK'])
     expect(chips[0].classList.contains('cat-root')).toBe(true)
     expect(chips[1].classList.contains('cat-hook')).toBe(true)
-  })
-})
-
-describe('table search marking', () => {
-  const maps: TableRow = { ...nativeOnly, id: 5, arg: '/proc/self/maps' }
-  it('marks matches in visible cells without changing their text', () => {
-    renderTable([maps], ['id', 'arg'], () => {}, undefined, 0, { text: 'maps' })
-    const td = document.querySelector('td.col-arg')!
-    expect(td.querySelector('mark')!.textContent).toBe('maps')
-    expect(td.textContent).toBe('/proc/self/maps')
-  })
-  it('is case-insensitive unless caseSensitive', () => {
-    renderTable([maps], ['arg'], () => {}, undefined, 0, { text: 'MAPS' })
-    expect(document.querySelectorAll('mark')).toHaveLength(1)
-    renderTable([maps], ['arg'], () => {}, undefined, 0, { text: 'MAPS', caseSensitive: true })
-    expect(document.querySelectorAll('mark')).toHaveLength(0)
-  })
-  it('marks every occurrence and never parses trace text as HTML', () => {
-    const el = document.createElement('div'); el.textContent = '<b>banana</b>'
-    expect(markMatches(el, 'an', false)).toBe(2)
-    expect(el.querySelector('b')).toBeNull()
-    expect(el.textContent).toBe('<b>banana</b>')
-  })
-  it('treats regex metacharacters literally and does not throw', () => {
-    const el = document.createElement('div'); el.textContent = 'xa.*(b-yab'
-    expect(markMatches(el, 'a.*(b', false)).toBe(1)
-    expect([...el.querySelectorAll('mark')].map(m => m.textContent)).toEqual(['a.*(b'])
-    expect(el.textContent).toBe('xa.*(b-yab')
-  })
-  it('keeps offsets right when lowercasing would change length', () => {
-    const el = document.createElement('div'); el.textContent = 'İİ maps'
-    expect(markMatches(el, 'maps', false)).toBe(1)
-    expect(el.querySelector('mark')!.textContent).toBe('maps')
-    expect(el.textContent).toBe('İİ maps')
-  })
-  it('blank query marks nothing', () => {
-    const el = document.createElement('div'); el.textContent = 'a b'
-    expect(markMatches(el, '   ', false)).toBe(0)
-    expect(el.querySelector('mark')).toBeNull()
-  })
-  it('tags a row whose match is only in a hidden field', () => {
-    const r = { ...nativeOnly, searchHit: { stack: true, args: false } }
-    renderTable([r], ['id', 'callSite', 'arg'], () => {}, undefined, 0, { text: 'scan_maps' })
-    expect(document.querySelector('td.col-callSite .search-pill')!.textContent).toBe('in backtrace')
-    renderTable([{ ...r, searchHit: { stack: false, args: true } }], ['id', 'arg'], () => {}, undefined, 0, { text: 'zzz' })
-    expect(document.querySelector('td.col-arg .search-pill')!.textContent).toBe('in args')
-  })
-  it('no pill when a visible cell matched or there is no search', () => {
-    const r = { ...maps, searchHit: { stack: true, args: true } }
-    renderTable([r], ['callSite', 'arg'], () => {}, undefined, 0, { text: 'maps' })
-    expect(document.querySelector('.search-pill')).toBeNull()
-    renderTable([r], ['callSite', 'arg'], () => {})
-    expect(document.querySelector('.search-pill')).toBeNull()
-  })
-  it('never marks unsearched columns, and still tags the hidden hit', () => {
-    const r: TableRow = { ...nativeOnly, id: 9, tid: 9, searchHit: { stack: true, args: false } }
-    renderTable([r], ['id', 'tid', 'callSite', 'arg'], () => {}, undefined, 0, { text: '9' })
-    expect(document.querySelector('td.col-id mark')).toBeNull()
-    expect(document.querySelector('td.col-tid mark')).toBeNull()
-    expect(document.querySelector('td.col-callSite .search-pill')!.textContent).toBe('in backtrace')
-    renderTable([{ ...r, arg: 'fd=9' }], ['id', 'arg'], () => {}, undefined, 0, { text: '9' })
-    expect(document.querySelector('td.col-arg mark')!.textContent).toBe('9')
   })
 })

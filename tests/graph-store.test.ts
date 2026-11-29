@@ -6,6 +6,7 @@ import { GraphStore } from '../src/main/graph-store'
 import { parseJsonl, isSyscall, isCall } from '@shared/anubee-parse'
 import { foldEvents, foldFuncEvents, chainOfCfi, coOccur, chainOf, setsFromChain, type GraphSlice } from '@shared/graph-shape'
 import type { Rule } from '@shared/rasp-heuristics'
+import type { TableRow } from '@shared/table'
 
 // A trace with 2 root-check bridges (java + native), 1 java-less read, a
 // non-syscall `lib` record, and a deliberately malformed line. Placeholder
@@ -873,46 +874,14 @@ describe('GraphStore.recordChain', () => {
   })
 })
 
-describe('GraphStore search', () => {
+describe('GraphStore.table and count', () => {
   const P = { limit: 100, offset: 0 }
-  it('narrows rows to the search and flags where it matched', async () => {
+  it('table and count ignore a stray search argument', async () => {
     store = new GraphStore(); await store.ingest(fixture())
-    const rows = await store.table({}, P, undefined, { text: 'magisk' })
-    expect(rows.map(r => r.id)).toEqual([2])
-    expect(rows[0].searchHit).toEqual({ stack: false, args: true })
-    const st = await store.table({}, P, undefined, { text: 'check_su' })
-    expect(st.map(r => r.id)).toEqual([1, 2])
-    expect(st[0].searchHit).toEqual({ stack: true, args: false })
-  })
-  it('ANDs the search with the filter in table and count', async () => {
-    store = new GraphStore(); await store.ingest(fixture())
-    expect((await store.table({ tid: 202 }, P, undefined, { text: 'libc' })).map(r => r.id)).toEqual([3, 4])
-    expect(await store.count({ tid: 202 }, undefined, { text: 'libc' })).toBe(2)
-    expect(await store.count({ tid: 101 }, undefined, { text: 'libc' })).toBe(0)
-  })
-  it('honours caseSensitive and matches metacharacters literally', async () => {
-    store = new GraphStore(); await store.ingest(fixture())
-    expect((await store.table({}, P, undefined, { text: 'MAGISK' })).map(r => r.id)).toEqual([2])
-    expect(await store.table({}, P, undefined, { text: 'MAGISK', caseSensitive: true })).toEqual([])
-    expect(await store.count({}, undefined, { text: 'check%su' })).toBe(0)
-    expect(await store.count({}, undefined, { text: 'check_su' })).toBe(2)
-  })
-  it('without a search, rows carry no searchHit and the funnel text still works', async () => {
-    store = new GraphStore(); await store.ingest(fixture())
-    const rows = await store.table({}, P)
-    expect(rows.every(r => r.searchHit === undefined)).toBe(true)
-    expect((await store.table({ text: 'magisk' }, P)).map(r => r.id)).toEqual([2])
-  })
-  it('searches a funcs run', async () => {
-    store = new GraphStore(); await store.ingest(funcsFixture())
-    const rows = await store.table({}, P, undefined, { text: 'checkRoot' })
-    expect(rows.map(r => r.id)).toEqual([1])
-    expect(rows[0].searchHit).toEqual({ stack: true, args: false })
-    expect(await store.count({}, undefined, { text: 'nomatch' })).toBe(0)
-    expect((await store.table({ tid: 101 }, P, undefined, { text: 'checkRoot' })).map(r => r.id)).toEqual([1])
-    expect(await store.table({ tid: 999 }, P, undefined, { text: 'checkRoot' })).toEqual([])
-    expect(await store.count({ tid: 101 }, undefined, { text: 'checkRoot' })).toBe(1)
-    expect(await store.count({ tid: 999 }, undefined, { text: 'checkRoot' })).toBe(0)
+    const t = (store.table as unknown as (...a: unknown[]) => Promise<TableRow[]>)
+    const c = (store.count as unknown as (...a: unknown[]) => Promise<number>)
+    expect(await t.call(store, {}, P, undefined, { text: 'magisk' })).toEqual(await store.table({}, P))
+    expect(await c.call(store, {}, undefined, { text: 'magisk' })).toBe(await store.count({}))
   })
 })
 

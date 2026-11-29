@@ -78,9 +78,9 @@ export function buildCommands(ctx: CommandCtx): CommandMap {
   }
   return {
     'graph.runs': () => store.runs(),
-    'graph.table': ({ filter, page, runId, search }: { filter: Filter; page: Page; runId?: number; search?: Search }) =>
-      store.table(filter, page, runId, search),
-    'graph.count': ({ filter, runId, search }: { filter: Filter; runId?: number; search?: Search }) => store.count(filter, runId, search),
+    'graph.table': ({ filter, page, runId }: { filter: Filter; page: Page; runId?: number }) =>
+      store.table(filter, page, runId),
+    'graph.count': ({ filter, runId }: { filter: Filter; runId?: number }) => store.count(filter, runId),
     'graph.search': ({ filter, search, page, runId }: { filter: Filter; search: Search; page: Page; runId?: number }) =>
       store.search(filter, search, page, runId),
     'graph.position': ({ filter, id, runId }: { filter: Filter; id: number; runId?: number }) => store.position(filter, id, runId),
