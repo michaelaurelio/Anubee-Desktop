@@ -98,16 +98,20 @@ export function createRunView(host: HTMLElement, api: RunViewApi): RunViewHandle
   function drawHeader(p: ModRunPayload): void {
     const profile = document.createElement('span')
     profile.textContent = p.profilePath === null && p.profileSource === 'none' ? 'Profile: none' : `Profile: ${p.profilePath ?? 'none'} · ${p.profileSource}`
+    const found = document.createElement('span')
+    found.textContent = `Found: ${p.sidecarsFound.length ? p.sidecarsFound.join(', ') : 'none'}`
+    const sep = (): HTMLSpanElement => { const s = document.createElement('span'); s.className = 'run-sep'; s.textContent = '·'; return s }
+    const actions = document.createElement('div'); actions.className = 'run-actions'
     const change = button('profile', 'Change profile…')
     const reload = button('reload', 'Reload')
     const another = button('open', 'Open another run…')
+    actions.append(change, reload, another)
     const name = document.createElement('strong'); name.textContent = baseName(p.runPath)
     const lines: HTMLElement[] = [
-      row(name, profile, change, reload, another),
-      row(`Found: ${p.sidecarsFound.length ? p.sidecarsFound.join(', ') : 'none'}`),
+      row(name, sep(), profile, sep(), found, actions),
     ]
-    if (p.skippedLines > 0) lines.push(row(`${p.skippedLines} lines skipped`))
-    for (const n of p.notes) lines.push(row(n))
+    if (p.skippedLines > 0) { const r = row(`${p.skippedLines} lines skipped`); r.classList.add('run-notes'); lines.push(r) }
+    for (const n of p.notes) { const r = row(n); r.classList.add('run-notes'); lines.push(r) }
     hdr.replaceChildren(...lines)
     const apply = (e: number) => (n: ModRunPayload | null): void => { if (n && e === epoch) render(n) }
     change.onclick = () => { void api.chooseProfile(p.runPath).then(apply(epoch), fail) }
