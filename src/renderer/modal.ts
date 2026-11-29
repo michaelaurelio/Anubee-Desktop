@@ -25,6 +25,12 @@ interface ModalOpts {
   render: (host: HTMLElement) => void
   width?: number
   onClose?: () => void
+  // Default true. False keeps the modal open on backdrop click (Esc and x still close).
+  closeOnBackdrop?: boolean
+  // Extra class added to the backdrop element.
+  className?: string
+  // Shown after the title as span.modal-sub; written as text, never HTML.
+  subtitle?: string
 }
 
 export function showModal(opts: ModalOpts): void {
@@ -33,7 +39,10 @@ export function showModal(opts: ModalOpts): void {
 
   backdrop = document.createElement('div')
   backdrop.className = 'modal-backdrop'
-  backdrop.addEventListener('mousedown', e => { if (e.target === backdrop) closeModal() })
+  if (opts.className) backdrop.classList.add(opts.className)
+  if (opts.closeOnBackdrop !== false) {
+    backdrop.addEventListener('mousedown', e => { if (e.target === backdrop) closeModal() })
+  }
 
   const card = document.createElement('div')
   card.className = 'modal'
@@ -47,7 +56,13 @@ export function showModal(opts: ModalOpts): void {
   x.className = 'modal-x icon-btn'
   x.innerHTML = '<svg class="ic" viewBox="0 0 24 24"><use href="#i-x"/></svg>'
   x.onclick = () => closeModal()
-  head.append(title, x)
+  if (opts.subtitle !== undefined) {
+    const sub = document.createElement('span')
+    sub.className = 'modal-sub'; sub.textContent = opts.subtitle
+    head.append(title, sub, x)
+  } else {
+    head.append(title, x)
+  }
 
   const body = document.createElement('div')
   body.className = 'modal-body'
