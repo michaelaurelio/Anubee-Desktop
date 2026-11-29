@@ -31,7 +31,9 @@ import { buildFlame } from '@shared/flame-shape'
 import { GRAPH_SLICE_CAP, FLAME_CHAIN_CAP, FLAME_NODE_CAP } from '@shared/caps'
 import type { GraphSlice } from '@shared/graph-shape'
 import type { Filter, Search } from '@shared/filter'
-import { wireTableSearch, activeSearch, openTableSearch, resetTableSearch, setTableSearchCount } from './table-search'
+import { activeSearch, resetTableSearch, setTableSearchCount } from './table-search'
+import { wireSearchPopup, openSearchPopup, isSearchPopupOpen, refreshSearchPopup, searchPopupState } from './search-popup'
+import { makeRecordJump } from './record-jump'
 import { wireFindKeys } from './find-keys'
 import { wireGraphFind, openGraphFind, closeGraphFind, refreshGraphFind } from './graph-find'
 import {
@@ -265,6 +267,12 @@ let graphDrawn = false // a slice is on the canvas, so graphFilter describes wha
 // The filter the table last rendered with. currentFilter() also includes omni-bar
 // edits not yet applied (a Space-made chip does not re-query), so get_view reports this.
 let tableFilter: Filter = {}
+// The omni-bar text of the last fresh apply, shown in the search popup's subtitle.
+// Pager refreshes keep it, so it always matches tableFilter.
+let tableFilterText = ''
+let tableRows: TableRow[] = [] // rows the table last rendered, for the record jump
+let renderedRunId: number | undefined // run + filter of the previous render, to spot a changed table
+let renderedFilterKey: string | undefined
 // The search the table last rendered with; kept apart from tableFilter so it can never reach a graph query.
 let tableSearch: Search | undefined
 const tableEpoch = makeEpoch() // drops a slower, older table fetch that resolves after a newer one
@@ -286,7 +294,10 @@ function tableBadgeFor(row: TableRow): string {
 
 // Paging (prev / next / first / last / jump) passes tableFilter so it only moves
 // the page window: omni-bar text not yet applied must not slip in under a stale total.
-async function refreshTable(filter: Filter = currentFilter(), search: Search | undefined = activeSearch()): Promise<void> {
+async function refreshTable(explicitFilter?: Filter, search: Search | undefined = activeSearch()): Promise<void> {
+  const fresh = explicitFilter === undefined
+  const filter = explicitFilter ?? currentFilter()
+  const filterText = fresh ? currentFilterText() : tableFilterText
   const e = tableEpoch.bump()
   const [rows, total, ofTotal] = await Promise.all([
     window.anubee.table(filter, { limit: TABLE_PAGE, offset: tableOffset }, activeRunId, search),
@@ -295,8 +306,10 @@ async function refreshTable(filter: Filter = currentFilter(), search: Search | u
   ])
   if (!tableEpoch.isCurrent(e)) return // a newer refresh superseded this one; it owns the repaint
   tableFilter = filter
+  tableFilterText = filterText
   tableSearch = search
   tableTotal = total
+  tableRows = rows
   currentLayout = parseLayout(activeEngine, savedColumns(activeEngine))
   const elapsedMax = rows.reduce((m, r) => Math.max(m, r.elapsed ?? 0), 0)
   renderTable(rows, currentLayout.columns, selectRow, tableBadgeFor, elapsedMax, search)
@@ -305,6 +318,13 @@ async function refreshTable(filter: Filter = currentFilter(), search: Search | u
   if (selectedRowId !== undefined) highlightTableRow(selectedRowId) // survive paging/filter/column re-render
   renderPager(tableOffset, rows.length, total, TABLE_PAGE, ofTotal)
   setTableSearchCount(search ? total : undefined) // no search: clear a stale count
+  const filterKey = JSON.stringify(filter)
+  if (renderedRunId !== activeRunId || renderedFilterKey !== filterKey) {
+    const runChanged = renderedRunId !== activeRunId
+    renderedRunId = activeRunId
+    renderedFilterKey = filterKey
+    refreshSearchPopup({ runChanged }) // the open popup re-runs against the new table
+  }
 }
 
 // Pager moves: keep the rendered filter, but use the search as currently applied
@@ -1275,7 +1295,7 @@ window.anubee.onMcpViewRequest(r => {
   window.anubee.respondMcpViewRequest(r.id, buildViewSnapshot({
     activeRunId, engine: activeEngine, view: currentView, runB, diffMode,
     filter: tableFilter, filterText: currentFilterText(),
-    search: tableSearch,
+    search: searchPopupState(),
     graphFilter, graphDrawn, selectedRowId, currentNode,
     tableOffset, tableLimit: TABLE_PAGE,
   }))
@@ -1332,19 +1352,32 @@ async function jumpToPosition(n: number): Promise<void> {
     wireRangeEdit({ range, editor, input, totalLabel, total: () => tableTotal, current: () => tableOffset + 1, onJump: n => void jumpToPosition(n) })
   }
 }
-wireTableSearch({
-  apply: () => { tableOffset = 0; void refreshTable() },
-  canOpen: () => activeRunId !== undefined && currentView !== 'libs',
-  // The two bars live in different panels and stay independent: closing the
-  // table search clears it, so graph find must not close it (nor vice versa).
-  onOpen: () => {
-    if (document.getElementById('table')?.classList.contains('collapsed')) document.getElementById('tab-left')?.click()
+const jumpToRecord = makeRecordJump({
+  position: id => window.anubee.position(tableFilter, id, activeRunId),
+  total: () => tableTotal,
+  offset: () => tableOffset,
+  pageSize: TABLE_PAGE,
+  goTo: async o => { tableOffset = o; await pageTable() },
+  rows: () => tableRows,
+  select: (row, i) => {
+    void selectRow(row)
+    const scroll = document.querySelector<HTMLElement>('#table .table-scroll')
+    if (scroll) flashTableRow(scroll, i)
   },
+})
+wireSearchPopup({
+  run: (q, page) => window.anubee.search(tableFilter, q, page, activeRunId),
+  jump: jumpToRecord,
+  context: () => ({ filterText: tableFilterText, total: tableTotal, engine: activeEngine }),
 })
 wireGraphFind(cy, {
   canOpen: () => currentView === 'graph' && cy.nodes().length > 0,
 })
-wireFindKeys({ onFind: openTableSearch, onGraphFind: openGraphFind, blocked: () => isModalOpen() || activeRunId === undefined })
+wireFindKeys({
+  onFind: openSearchPopup,
+  onGraphFind: () => { if (!isModalOpen()) openGraphFind() },
+  blocked: () => (isModalOpen() && !isSearchPopupOpen()) || activeRunId === undefined,
+})
 wireFilterControls(() => { tableOffset = 0; void refreshTable(); refreshMiddle() })
 setTagResolver(cat => resolveTagTargets(tags, cat))
 wireExport()

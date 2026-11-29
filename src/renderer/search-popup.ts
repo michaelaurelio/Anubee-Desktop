@@ -4,6 +4,7 @@
 import type { Search, SearchScope } from '@shared/filter'
 import { MAX_SEARCH_LEN } from '@shared/filter'
 import type { SearchPage, SearchRow } from '@shared/search'
+import type { SearchView } from '@shared/view-snapshot'
 import { showModal, isModalOpen } from './modal'
 import { makeEpoch } from './selection-epoch'
 import { trimAround, writeHighlighted } from './search-snippet'
@@ -17,7 +18,7 @@ export interface SearchPopupHooks {
   jump: (id: number) => Promise<boolean>                                          // false => miss
   context: () => { filterText: string; total: number; engine: 'syscall' | 'func' }
 }
-export interface SearchPopupState { text: string; caseSensitive: boolean; scope: SearchScope; open: boolean; activeId: number | null }
+export type SearchPopupState = SearchView
 
 const SCOPES: SearchScope[] = ['all', 'syscall', 'args', 'stack']
 const fmt = (n: number): string => n.toLocaleString('en-US')

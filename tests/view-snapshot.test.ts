@@ -15,10 +15,13 @@ describe('buildViewSnapshot', () => {
     })
   })
 
-  it('reports the table search separately from the filter', () => {
-    const s = buildViewSnapshot({ ...empty, filter: { tid: 1 }, search: { text: 'maps', caseSensitive: false } })
-    expect(s.search).toEqual({ text: 'maps', caseSensitive: false })
-    expect(s.filter).toEqual({ tid: 1 })
+  it('reports the popup search, including activeId while closed', () => {
+    const v = { text: 'xbin', caseSensitive: false, scope: 'all' as const, open: false, activeId: 23178 }
+    expect(buildViewSnapshot({ ...empty, search: v }).search).toEqual(v)
+  })
+
+  it('blank search text reports null', () => {
+    expect(buildViewSnapshot({ ...empty, search: { text: ' ', caseSensitive: false, scope: 'all', open: true, activeId: null } }).search).toBeNull()
   })
 
   it('reports compare only when runB is set', () => {
