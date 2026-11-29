@@ -262,6 +262,18 @@ describe('search popup', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
+  it('a run change while closed drops the highlight without searching', async () => {
+    P.openSearchPopup()
+    await typeAndRun('xbin')
+    key('ArrowDown')
+    expect(P.searchPopupState().activeId).not.toBeNull()
+    M.closeModal()
+    run.mockClear()
+    P.refreshSearchPopup({ runChanged: true })
+    expect(P.searchPopupState().activeId).toBeNull()
+    expect(run).not.toHaveBeenCalled()
+  })
+
   it('only the result list scrolls', () => {
     P.openSearchPopup()
     const list = q('.sp-list')

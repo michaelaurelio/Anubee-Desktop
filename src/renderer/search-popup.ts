@@ -235,8 +235,8 @@ export function openSearchPopup(): void {
 }
 
 export function refreshSearchPopup(o?: { runChanged?: boolean }): void {
+  if (o?.runChanged) activeId = null // a new run drops the highlight even while closed
   if (!open || !isModalOpen()) return
-  if (o?.runChanged) activeId = null
   const sub = document.querySelector('.search-popup .modal-sub')
   if (sub) sub.textContent = subtitle()
   runNow()

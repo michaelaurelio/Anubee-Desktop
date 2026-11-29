@@ -1374,7 +1374,11 @@ wireGraphFind(cy, {
   canOpen: () => currentView === 'graph' && cy.nodes().length > 0,
 })
 wireFindKeys({
-  onFind: openSearchPopup,
+  onFind: () => {
+    if (currentView === 'libs') return
+    if (!isSearchPopupOpen() && document.getElementById('table')?.classList.contains('collapsed')) document.getElementById('tab-left')?.click()
+    openSearchPopup()
+  },
   onGraphFind: () => { if (!isModalOpen()) openGraphFind() },
   blocked: () => (isModalOpen() && !isSearchPopupOpen()) || activeRunId === undefined,
 })
