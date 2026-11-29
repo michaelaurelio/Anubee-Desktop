@@ -645,6 +645,19 @@
       #tsearch-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; font-family: var(--mono); }
       #tsearch-chip-x { background: transparent; border: 0; color: inherit; cursor: pointer; font-size: 12px; line-height: 1; padding: 0 3px; }
       #tsearch-chip:not(.hidden) + .cols-btn { margin-left: 8px; }
+      /* graph find (Ctrl+Shift+F): floating bar at the top centre of the graph */
+      #gfind { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 6px;
+        padding: 4px 6px; background: var(--panel-2); border: 1px solid var(--accent-bd); border-radius: 6px; box-shadow: var(--shadow); }
+      #gfind.hidden { display: none; }
+      .gfind-tag { background: var(--accent); color: var(--accent-ink); font-size: 9px; font-weight: 700; letter-spacing: .06em;
+        padding: 2px 5px; border-radius: 3px; }
+      #gfind-input { width: 180px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 4px;
+        color: var(--text); font: 11px var(--mono); padding: 2px 5px; outline: none; }
+      #gfind-input:focus { border-color: var(--accent-bd); }
+      #gfind-count { color: var(--muted); font-size: 10px; white-space: nowrap; min-width: 40px; }
+      #gfind button { background: transparent; border: 1px solid transparent; border-radius: 4px; color: var(--muted);
+        font-size: 11px; padding: 1px 5px; cursor: pointer; }
+      #gfind button:hover { background: var(--hover); color: var(--text); }
       /* selected master-table row */
       #table tr.sel td { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent-fg); }
       /* right-panel close */
@@ -851,6 +864,14 @@
       <div id="view">
         <button id="tab-left" class="hidden float new-tab" title="collapse / expand table"><svg class="ic" viewBox="0 0 24 24"><use href="#i-panel"/></svg></button>
         <div id="cy">
+          <div id="gfind" class="hidden">
+            <span class="gfind-tag">GRAPH</span>
+            <input id="gfind-input" type="text" maxlength="1024" placeholder="find nodes" aria-label="find nodes" spellcheck="false" />
+            <span id="gfind-count"></span>
+            <button id="gfind-prev" type="button" title="previous match (Shift+Enter)" aria-label="previous match">&lsaquo;</button>
+            <button id="gfind-next" type="button" title="next match (Enter)" aria-label="next match">&rsaquo;</button>
+            <button id="gfind-close" type="button" title="close (Esc)" aria-label="close graph find">&times;</button>
+          </div>
           <div id="banner"></div>
           <div id="legend">
             <span><i class="k-java"></i> java method</span>
