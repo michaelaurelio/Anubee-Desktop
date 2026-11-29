@@ -5,6 +5,7 @@ import modelSource from './mod-view/model.js?raw'
 import renderSource from './mod-view/render.js?raw'
 import viewCss from './mod-view/view.css?raw'
 import tlds from './mod-view/tlds.txt?raw'
+import neverHide from './mod-view/never-hide.json?raw'
 import templates from './mod-view/templates.json'
 import type { ModRunPayload } from '@shared/mod-run-types'
 
@@ -39,7 +40,7 @@ export interface RunViewHandle {
   clear(): void
 }
 
-// Input as Anubee's build_html embeds it (plus the TLD list, which the page
+// Input as Anubee's build_html embeds it (plus the TLD and never-hide lists, which the page
 // build inlines separately and a bundled app has to hand in).
 export function buildInput(p: ModRunPayload): object {
   const records = p.records
@@ -48,7 +49,7 @@ export function buildInput(p: ModRunPayload): object {
   return {
     records, pkg, marksText: p.marksText, profile, templates,
     meta: p.meta, badging: p.badging, staticApk: null,
-    hidden: V.findings(records, profile, pkg).hidden, tlds,
+    hidden: V.findings(records, profile, pkg).hidden, tlds, neverHide,
   }
 }
 

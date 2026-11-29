@@ -316,4 +316,19 @@ describe('run view error boundary', () => {
     expect(shadowOf().querySelector('.stage')).not.toBeNull()
     expect(shadowOf().textContent).not.toContain("couldn't be shown")
   })
+
+  it('shows a root check even when the profile lists it as noise (never-hide list is wired in)', () => {
+    const recs = [
+      { type: 'perm_change', package: 'com.example.sample', ts_ns: 1, pid: 1, name: 'x', action: 'baseline' },
+      { type: 'execve', ts_ns: 2, pid: 1, filename: '/system/bin/which', argv: ['which', 'su'] },
+      { type: 'execve', ts_ns: 3, pid: 1, filename: '/system/bin/toybox', argv: ['toybox', 'noisy'] },
+    ]
+    const profile = { version: 1, apps: ['a'], min_apps: 1, keys: { 'exec\twhich su': 99, 'exec\ttoybox noisy': 99 }, name: 'lab base' }
+    const { view, shadowOf } = make()
+    view.show(payload({ records: recs, marksText: null, profile }))
+    const t = shadowOf().textContent ?? ''
+    expect(t).toContain('which su')
+    expect(t).not.toContain('toybox noisy')
+    expect(t).toContain('noise profile lab base')
+  })
 })

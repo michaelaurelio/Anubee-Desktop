@@ -25,6 +25,7 @@ function direct(p: ModRunPayload): string {
     meta: p.meta, badging: p.badging, staticApk: null,
     hidden: (M.findings(records, profile, pkg) as { hidden: unknown }).hidden,
     tlds: text(resolve(V, 'tlds.txt')),
+    neverHide: text(resolve(V, 'never-hide.json')),
   }
   return M.renderView(M.buildView(input)) as string
 }

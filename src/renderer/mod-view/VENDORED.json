@@ -1,14 +1,15 @@
 {
-  "anubeeCommit": "5ffbbddb54992815f27a580070b9bbab3aa9aa8f",
+  "anubeeCommit": "7e7605ba0e2b5b85281792070eea1a93ebe30156",
   "files": {
-    "model.js": "84b4818867d642051f51d7f2f93adabaadb5728263d5d04c24ebe1e91ac3b369",
+    "model.js": "912398b7b16a9a02f84414c5478dfcdd4e2a7fda9d398a1e7d62070b21aac6bc",
     "render.js": "e5c8653323729d91c50ccd5a582568ac9d8a0e82052a5ce9bcd678202428c099",
-    "templates.json": "adf12f88c07ec609da95c9725b70a66e058d6dce8bf0dc2c53b268123a1f415d",
+    "templates.json": "628e6018b40520805c4a49b9896a874c27ad5a95978b6a03fa7155141093bd40",
     "tlds.txt": "e3dacf3e69ce20b14f23414f100e2160ffae6fd343ef52d5a3e8f1aac4e96be5",
-    "view.css": "1c7dbe541e343188e821a12bb6005520e765fefbf60a34918e7afdd7eb427a73"
+    "view.css": "1c7dbe541e343188e821a12bb6005520e765fefbf60a34918e7afdd7eb427a73",
+    "never-hide.json": "0995915c96a243ded3ad038db709ab4be6c8309e7acc256399045e60264d906d"
   },
   "fixtures": {
-    "README.md": "c03035668449350a3744ea192beb79aaf6f91fb122c7550750e0a59ebee6bf37",
+    "README.md": "1ca4da909c04a93316fd839af8212371917898107aa6c0c18720d5d0ea0fcd86",
     "badging-basic.expected.json": "7ae41469865d21ec0bfa64b23566148e434805d168224811ea6cf4225d258545",
     "badging-basic.txt": "86b7a88a7e5ccdf838d97c5eccf050d2aada414b2522cfce4f1b9bbebb0cab10",
     "badging-bom-old-form.expected.json": "2bcfe42f2439fb92a66e44420d62da4bf1ce053429c80572f8e0d78f5164fa7a",
@@ -23,6 +24,7 @@
     "meta-malformed.txt": "9a9f324829104768c6c52e81d17140a7137309d2d2fe0d7714689431a10b858d",
     "meta-nofamily.expected.json": "92627c4d3dbb9c9f3c37e57f8f8f51e31b257fb0169d3f32b8ecce53d1c19383",
     "meta-nofamily.txt": "9ae1e3620cec385039f27f2a1ac639f76515e037722b4b7ece5b4f75152dd397",
+    "never-hide-cases.json": "95a76938de47f3cfae27a1f8ce32688086ed06cb2b297adc3041ee5536a63abb",
     "no-marks.jsonl": "2f2fb79b1d676c3e77ad115fabb31c726bbfb3e941ca669f06a41a5ce630742d",
     "profile.json": "b82c283b244b18bbbbbed71e4ca031fdfc3b854003fe1b13ed7c699428651382",
     "sample-run.jsonl": "811173b9d839304eff4fb922c44f88a23175202ae71262bb5b44520f7c4eb649",
