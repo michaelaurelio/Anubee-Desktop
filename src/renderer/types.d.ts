@@ -1,4 +1,4 @@
-import type { Filter } from '@shared/filter'
+import type { Filter, Search } from '@shared/filter'
 import type { GraphSlice, HighlightSets } from '@shared/graph-shape'
 import type { StackRollup } from '@shared/flame-shape'
 import type { TableRow } from '@shared/table'
@@ -25,8 +25,8 @@ declare global {
       respondClose(action: 'close' | 'cancel'): void
       copyToClipboard(text: string): Promise<void>
       runs(): Promise<{ runId: number; file: string; ingestedAt: string; eventCount: number }[]>
-      table(filter: Filter, page: { limit: number; offset: number }, runId?: number): Promise<TableRow[]>
-      count(filter: Filter, runId?: number): Promise<number>
+      table(filter: Filter, page: { limit: number; offset: number }, runId?: number, search?: Search): Promise<TableRow[]>
+      count(filter: Filter, runId?: number, search?: Search): Promise<number>
       slice(filter: Filter, cap?: number, runId?: number): Promise<GraphSlice>
       stackRollup(filter: Filter, maxChains?: number, runId?: number): Promise<StackRollup>
       eventById(id: number, runId?: number): Promise<SyscallEvent | FuncEvent | undefined>

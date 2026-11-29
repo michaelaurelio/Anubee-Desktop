@@ -1,5 +1,5 @@
 import type { GraphStore } from './graph-store'
-import type { Filter } from '@shared/filter'
+import type { Filter, Search } from '@shared/filter'
 import { writeFileSync, existsSync } from 'node:fs'
 import { loadTags, saveTags, loadSidecarRules, saveSidecarRules, loadDismissed, saveDismissed } from './sidecar'
 import { loadRules, saveRules } from './rasp-rules-store'
@@ -78,8 +78,9 @@ export function buildCommands(ctx: CommandCtx): CommandMap {
   }
   return {
     'graph.runs': () => store.runs(),
-    'graph.table': ({ filter, page, runId }: { filter: Filter; page: Page; runId?: number }) => store.table(filter, page, runId),
-    'graph.count': ({ filter, runId }: { filter: Filter; runId?: number }) => store.count(filter, runId),
+    'graph.table': ({ filter, page, runId, search }: { filter: Filter; page: Page; runId?: number; search?: Search }) =>
+      store.table(filter, page, runId, search),
+    'graph.count': ({ filter, runId, search }: { filter: Filter; runId?: number; search?: Search }) => store.count(filter, runId, search),
     'graph.slice': ({ filter, cap, runId }: { filter: Filter; cap?: number; runId?: number }) => store.slice(filter, cap, runId),
     'graph.stackRollup': ({ filter, maxChains, runId }: { filter: Filter; maxChains?: number; runId?: number }) =>
       store.stackRollup(filter, maxChains, runId),

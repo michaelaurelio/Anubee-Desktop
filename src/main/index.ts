@@ -11,7 +11,7 @@ import { createViewRequester } from './view-request'
 import { randomUUID } from 'node:crypto'
 import { loadThroughput, saveThroughput } from './ingest-calibration'
 import { updateThroughput } from '@shared/ingest-estimate'
-import type { Filter } from '@shared/filter'
+import type { Filter, Search } from '@shared/filter'
 import { loadTags, loadSidecarRules, loadDismissed, sidecarPath } from './sidecar'
 import type { Tag, Dismissed } from '@shared/project-store'
 import { serializeSidecar } from '@shared/project-store'
@@ -532,8 +532,10 @@ const commands = buildCommands({
   },
 })
 ipcMain.handle('graph:runs', () => commands['graph.runs']())
-ipcMain.handle('graph:table', (_e, filter: Filter, page: { limit: number; offset: number }, runId?: number) => commands['graph.table']({ filter, page, runId }))
-ipcMain.handle('graph:count', (_e, filter: Filter, runId?: number) => commands['graph.count']({ filter, runId }))
+ipcMain.handle('graph:table', (_e, filter: Filter, page: { limit: number; offset: number }, runId?: number, search?: Search) =>
+  commands['graph.table']({ filter, page, runId, search }))
+ipcMain.handle('graph:count', (_e, filter: Filter, runId?: number, search?: Search) =>
+  commands['graph.count']({ filter, runId, search }))
 ipcMain.handle('graph:slice', (_e, filter: Filter, cap?: number, runId?: number) => commands['graph.slice']({ filter, cap, runId }))
 ipcMain.handle('graph:stackRollup', (_e, filter: Filter, maxChains?: number, runId?: number) =>
   commands['graph.stackRollup']({ filter, maxChains, runId }))
