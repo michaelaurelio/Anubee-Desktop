@@ -304,6 +304,8 @@ export class GraphStore {
   private resolveRun(runId?: number): number {
     const id = runId ?? this.activeRunId
     if (id === undefined) throw new Error('GraphStore: no run loaded (call ingest first)')
+    // rid is interpolated into SQL text at many sites: only a safe integer may pass.
+    if (!Number.isSafeInteger(id)) throw new Error('GraphStore: invalid run id')
     return id
   }
 
