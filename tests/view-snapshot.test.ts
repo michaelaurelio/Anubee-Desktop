@@ -10,9 +10,15 @@ describe('buildViewSnapshot', () => {
   it('maps an empty app to nulls', () => {
     expect(buildViewSnapshot(empty)).toEqual({
       activeRunId: null, engine: 'syscall', view: 'graph', compare: null,
-      filter: {}, filterText: '', graphFilter: null,
+      filter: {}, search: null, filterText: '', graphFilter: null,
       selectedRecordId: null, selectedNode: null, tablePage: { offset: 0, limit: 500 },
     })
+  })
+
+  it('reports the table search separately from the filter', () => {
+    const s = buildViewSnapshot({ ...empty, filter: { tid: 1 }, search: { text: 'maps', caseSensitive: false } })
+    expect(s.search).toEqual({ text: 'maps', caseSensitive: false })
+    expect(s.filter).toEqual({ tid: 1 })
   })
 
   it('reports compare only when runB is set', () => {

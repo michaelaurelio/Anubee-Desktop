@@ -4,7 +4,7 @@ import type { RendererView } from '../src/shared/view-snapshot'
 
 const V: RendererView = {
   activeRunId: 1, engine: 'syscall', view: 'graph', compare: null,
-  filter: { tid: 42 }, filterText: 'tid:42', graphFilter: null,
+  filter: { tid: 42 }, search: null, filterText: 'tid:42', graphFilter: null,
   selectedRecordId: null, selectedNode: null, tablePage: { offset: 0, limit: 500 },
 }
 

@@ -49,6 +49,9 @@ const pageShape = {
   offset: z.number().int().nonnegative().optional().describe('Row offset (default 0).'),
 }
 const page = (i: Record<string, unknown>) => ({ limit: (i.limit as number) ?? 100, offset: (i.offset as number) ?? 0 })
+const search = z
+  .object({ text: z.string().max(1024), caseSensitive: z.boolean().optional() })
+  .describe('Table search: literal substring ANDed with filter; never affects graph tools')
 const f = (i: Record<string, unknown>) => (i.filter as object | undefined) ?? {}
 
 export const TOOLS: ToolDef[] = [
@@ -60,12 +63,12 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'query', command: 'graph.table', description: 'Page through syscall/function events matching a filter.',
-    inputSchema: { filter: filter.optional(), ...pageShape, runId },
-    mapArgs: (i) => ({ filter: f(i), page: page(i), runId: i.runId }),
+    inputSchema: { filter: filter.optional(), search: search.optional(), ...pageShape, runId },
+    mapArgs: (i) => ({ filter: f(i), search: i.search, page: page(i), runId: i.runId }),
   },
   {
     name: 'count', command: 'graph.count', description: 'Count events matching a filter.',
-    inputSchema: { filter: filter.optional(), runId }, mapArgs: (i) => ({ filter: f(i), runId: i.runId }),
+    inputSchema: { filter: filter.optional(), search: search.optional(), runId }, mapArgs: (i) => ({ filter: f(i), search: i.search, runId: i.runId }),
   },
   {
     name: 'get_event', command: 'graph.eventById', description: 'Fetch one event by id.',
@@ -150,11 +153,11 @@ export const TOOLS: ToolDef[] = [
     name: 'get_view', command: 'view.get',
     description:
       'What the user is looking at in Anubee Desktop right now: active run (activeRunId, activeRunFile), engine, open tab, ' +
-      'compare run and diff mode, the filter the table currently shows (filter), the omni bar text as typed (filterText; may ' +
+      'compare run and diff mode, the filter the table currently shows (filter), the table search (search; null when none), the omni bar text as typed (filterText; may ' +
       'include edits not yet applied with Enter), the filter the on-screen graph was ' +
       'drawn with (graphFilter; can differ from filter because the graph redraws only on row selection), the selected record ' +
-      'id and graph node, and the table page. Pass filter with runId: activeRunId straight to query or count to work on the ' +
-      "records the user narrowed down. Use get_event for a record's contents.",
+      'id and graph node, and the table page. To reproduce the table, pass filter and search (when non-null) with runId: activeRunId to query or count. ' +
+      "search narrows only the table; graphFilter never includes it. Use get_event for a record's contents.",
     inputSchema: {}, mapArgs: () => undefined,
   },
 

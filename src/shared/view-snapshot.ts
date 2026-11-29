@@ -1,6 +1,6 @@
 // What the user is looking at, as reported to an MCP client on request
 // (get_view). Ids only: record contents are fetched separately (get_event).
-import type { Filter } from './filter'
+import type { Filter, Search } from './filter'
 
 export interface RendererView {
   activeRunId: number | null
@@ -8,6 +8,7 @@ export interface RendererView {
   view: 'graph' | 'flame' | 'libs'
   compare: { runId: number; diffMode: 'all' | 'only-in-A' | 'only-in-B' | 'tagged' } | null
   filter: Filter                      // filter the table shows: pass to query/count as-is
+  search: Search | null               // table search (Ctrl+F), ANDed with filter; null when none
   filterText: string                  // the omni bar as typed; may hold edits not yet applied
   graphFilter: Filter | null          // filter the drawn graph used; null if no graph
   selectedRecordId: number | null

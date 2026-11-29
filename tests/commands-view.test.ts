@@ -5,7 +5,7 @@ import type { RendererView } from '../src/shared/view-snapshot'
 
 const V: RendererView = {
   activeRunId: 3, engine: 'syscall', view: 'graph', compare: null,
-  filter: { tid: 42 }, filterText: 'tid:42', graphFilter: { tid: 42 },
+  filter: { tid: 42 }, search: null, filterText: 'tid:42', graphFilter: { tid: 42 },
   selectedRecordId: 17, selectedNode: { id: 'sys:openat', kind: 'syscall' }, tablePage: { offset: 0, limit: 500 },
 }
 const store = {} as GraphStore

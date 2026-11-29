@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import { TOOLS } from '../src/tools.js'
 
 const COMMANDS = [
@@ -11,6 +12,22 @@ const COMMANDS = [
   'capture.preflight', 'capture.start', 'capture.stop', 'nativelib.startLive', 'nativelib.stopLive',
   'nativelib.verify', 'nativelib.dumpLib', 'nativelib.exportArtifact',
 ]
+
+describe('search input', () => {
+  const q = TOOLS.find(t => t.name === 'query')!
+  const c = TOOLS.find(t => t.name === 'count')!
+  it('query and count forward search', () => {
+    expect(q.mapArgs({ filter: {}, search: { text: 'maps' } })).toMatchObject({ search: { text: 'maps' } })
+    expect(c.mapArgs({ search: { text: 'maps', caseSensitive: true } })).toMatchObject({ search: { text: 'maps', caseSensitive: true } })
+  })
+  it('rejects oversized search text at the tool boundary', () => {
+    for (const t of [q, c]) {
+      const schema = z.object(t.inputSchema)
+      expect(schema.safeParse({ search: { text: 'a'.repeat(1024) } }).success).toBe(true)
+      expect(schema.safeParse({ search: { text: 'a'.repeat(1025) } }).success).toBe(false)
+    }
+  })
+})
 
 describe('TOOLS', () => {
   it('maps onto exactly the authoritative command set, once each', () => {

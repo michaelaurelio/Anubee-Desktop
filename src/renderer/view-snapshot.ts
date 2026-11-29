@@ -1,6 +1,6 @@
 // Build the MCP view snapshot (get_view) from the renderer's raw state.
 // Pure so it can be tested without the app; main.ts feeds it its module state.
-import type { Filter } from '@shared/filter'
+import type { Filter, Search } from '@shared/filter'
 import type { RendererView } from '@shared/view-snapshot'
 
 export interface ViewState {
@@ -10,6 +10,7 @@ export interface ViewState {
   runB?: number
   diffMode: 'all' | 'only-in-A' | 'only-in-B' | 'tagged'
   filter: Filter
+  search?: Search
   filterText: string
   graphFilter: Filter
   graphDrawn: boolean
@@ -26,6 +27,7 @@ export function buildViewSnapshot(s: ViewState): RendererView {
     view: s.view,
     compare: s.runB === undefined ? null : { runId: s.runB, diffMode: s.diffMode },
     filter: s.filter,
+    search: s.search ?? null,
     filterText: s.filterText,
     graphFilter: s.graphDrawn ? s.graphFilter : null,
     selectedRecordId: s.selectedRowId ?? null,
