@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { filterToSql, searchToSql, searchHitSql, escapeLike } from '@shared/filter'
+import { filterToSql, MAX_SEARCH_LEN, searchToSql, searchHitSql, escapeLike } from '@shared/filter'
 import type { Filter } from '@shared/filter'
 
 // Pinned output of filterToSql({ text }); the search refactor must not change it.
@@ -164,5 +164,20 @@ describe('searchToSql', () => {
     const r = searchToSql({ text: 'x', caseSensitive: 'yes' } as unknown as never)
     expect(r.where).toContain('ILIKE ?')
     expect(r).toEqual(searchToSql({ text: 'x' }))
+  })
+  it('caps the search text at MAX_SEARCH_LEN characters', () => {
+    expect(MAX_SEARCH_LEN).toBe(1024)
+    const r = searchToSql({ text: 'a'.repeat(5000) })
+    expect(r.params[0]).toBe('%' + 'a'.repeat(1024) + '%')
+    expect(searchHitSql({ text: 'a'.repeat(5000) })!.params[0]).toBe('%' + 'a'.repeat(1024) + '%')
+  })
+  it('hit flags are coalesced so they are never NULL', () => {
+    const h = searchHitSql({ text: 'x' })!
+    expect(h.select).toMatch(/^coalesce\(.*, false\) AS hitStack, coalesce\(.*, false\) AS hitArgs$/)
+  })
+  it("every placeholder carries ESCAPE '\\'", () => {
+    const w = searchToSql({ text: 'x' }).where
+    expect(w.split('?').length - 1).toBe(11)
+    expect(w.split("ESCAPE '\\'").length - 1).toBe(11)
   })
 })

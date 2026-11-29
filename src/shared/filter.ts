@@ -158,6 +158,9 @@ function matchParts(op: 'ILIKE' | 'LIKE', esc: string): { syscall: string; stack
   }
 }
 
+/** Upper bound on search text length; longer input is truncated (MCP-reachable). */
+export const MAX_SEARCH_LEN = 1024
+
 const SEARCH_ESCAPE = " ESCAPE '\\'"
 
 /** Normalised search, or null for no search (malformed input counts as none). */
@@ -165,7 +168,7 @@ function normalizeSearch(s: unknown): { like: string; op: 'ILIKE' | 'LIKE' } | n
   if (!s || typeof s !== 'object') return null
   const { text, caseSensitive } = s as { text?: unknown; caseSensitive?: unknown }
   if (typeof text !== 'string') return null
-  const trimmed = text.trim()
+  const trimmed = text.trim().slice(0, MAX_SEARCH_LEN)
   if (!trimmed) return null
   return { like: `%${escapeLike(trimmed)}%`, op: caseSensitive === true ? 'LIKE' : 'ILIKE' }
 }
@@ -186,7 +189,7 @@ export function searchHitSql(s?: Search): { select: string; params: unknown[] } 
   if (!n) return null
   const m = matchParts(n.op, SEARCH_ESCAPE)
   return {
-    select: `(${m.stack}) AS hitStack, (${m.args}) AS hitArgs`,
+    select: `coalesce(${m.stack}, false) AS hitStack, coalesce(${m.args}, false) AS hitArgs`,
     params: Array(9).fill(n.like),
   }
 }
