@@ -55,7 +55,8 @@ let wiring: AbortController | null = null
 const el = <T extends HTMLElement>(id: string): T | null => document.getElementById(id) as T | null
 
 function defaultFocus(cy: Core, node: NodeSingular): void {
-  cy.animate({ center: { eles: node }, zoom: Math.max(cy.zoom(), 1) }, { duration: 200 })
+  cy.stop() // drop a pan to a stale match so fast typing lands on the latest one
+  cy.animate({ center: { eles: node }, zoom: Math.max(cy.zoom(), 1) }, { duration: 200, queue: false })
 }
 
 function focusCurrent(): void {
