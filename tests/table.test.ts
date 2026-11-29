@@ -170,4 +170,13 @@ describe('table search marking', () => {
     renderTable([r], ['callSite', 'arg'], () => {})
     expect(document.querySelector('.search-pill')).toBeNull()
   })
+  it('never marks unsearched columns, and still tags the hidden hit', () => {
+    const r: TableRow = { ...nativeOnly, id: 9, tid: 9, searchHit: { stack: true, args: false } }
+    renderTable([r], ['id', 'tid', 'callSite', 'arg'], () => {}, undefined, 0, { text: '9' })
+    expect(document.querySelector('td.col-id mark')).toBeNull()
+    expect(document.querySelector('td.col-tid mark')).toBeNull()
+    expect(document.querySelector('td.col-callSite .search-pill')!.textContent).toBe('in backtrace')
+    renderTable([{ ...r, arg: 'fd=9' }], ['id', 'arg'], () => {}, undefined, 0, { text: '9' })
+    expect(document.querySelector('td.col-arg mark')!.textContent).toBe('9')
+  })
 })

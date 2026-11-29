@@ -76,13 +76,27 @@ function normalizeQuery(query: string): string {
   return typeof query === 'string' ? query.trim().slice(0, MAX_SEARCH_LEN) : ''
 }
 
-// Wrap every literal match of `query` inside `el`'s text nodes in a <mark>.
-// Text nodes only (never innerHTML), regex metacharacters escaped, and offsets
-// come from the original string, so length-changing lowercasing cannot skew them.
-export function markMatches(el: HTMLElement, query: string, caseSensitive: boolean): number {
+// Compile the literal-match RegExp once; null for a blank query. Metacharacters
+// are escaped, so the user text can never act as a pattern.
+function compileQuery(query: string, caseSensitive: boolean): RegExp | null {
   const q = normalizeQuery(query)
-  if (!q) return 0
-  const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseSensitive === true ? 'g' : 'gi')
+  if (!q) return null
+  return new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseSensitive === true ? 'g' : 'gi')
+}
+
+// Columns whose content the SQL search checks (see matchParts in shared/filter).
+const SEARCHED: ReadonlySet<ColumnKey> = new Set<ColumnKey>(
+  ['syscall', 'callSite', 'topJava', 'topNative', 'fn', 'caller', 'arg'])
+
+export function markMatches(el: HTMLElement, query: string, caseSensitive: boolean): number {
+  const re = compileQuery(query, caseSensitive)
+  return re ? markWith(el, re) : 0
+}
+
+// Wrap every match inside `el`'s text nodes in a <mark>. Text nodes only (never
+// innerHTML); offsets come from the original string, so length-changing
+// lowercasing cannot skew them.
+function markWith(el: HTMLElement, re: RegExp): number {
   const texts: Text[] = []
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
   for (let n = walker.nextNode(); n; n = walker.nextNode()) texts.push(n as Text)
@@ -120,7 +134,7 @@ export function renderTable(
   elapsedMax = 0,
   search?: Search,
 ): void {
-  const searching = normalizeQuery(search?.text ?? '') !== ''
+  const re = search ? compileQuery(search.text, search.caseSensitive === true) : null
   const host = document.querySelector<HTMLElement>('#table .table-scroll')
   if (!host) return
   host.innerHTML = ''
@@ -156,9 +170,9 @@ export function renderTable(
         if (c) td.title = c
       }
     }
-    if (searching && search) {
+    if (re) {
       let total = 0
-      for (const td of Array.from(tr.cells)) total += markMatches(td, search.text, search.caseSensitive === true)
+      columns.forEach((key, i) => { if (SEARCHED.has(key)) total += markWith(tr.cells[i], re) })
       if (total === 0 && r.searchHit && (r.searchHit.stack || r.searchHit.args)) {
         const cell = tr.querySelector<HTMLElement>('td.col-callSite') ?? tr.cells[tr.cells.length - 1]
         cell?.appendChild(span('search-pill', r.searchHit.stack ? 'in backtrace' : 'in args'))
