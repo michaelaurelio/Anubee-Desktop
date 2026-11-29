@@ -18,6 +18,9 @@ contextBridge.exposeInMainWorld('anubee', {
   modRunChooseProfile: (runPath: string): Promise<ModRunPayload | null> => ipcRenderer.invoke('modrun:chooseProfile', runPath),
   modRunReload: (runPath: string): Promise<ModRunPayload> => ipcRenderer.invoke('modrun:reload', runPath),
   modRunOpenExternal: (url: string): Promise<void> => ipcRenderer.invoke('modrun:openExternal', url),
+  modViewAssets: (): Promise<{ anubeeDir: string | null; assets: unknown }> => ipcRenderer.invoke('modview:getAssets'),
+  modViewChooseDir: (): Promise<{ ok: boolean; anubeeDir?: string; assets?: unknown; canceled?: boolean; error?: string }> =>
+    ipcRenderer.invoke('modview:chooseAnubeeDir'),
   saveProject: (runId: number, layout?: unknown) => ipcRenderer.invoke('project:save', runId, layout),
   openProject: () => ipcRenderer.invoke('project:open'),
   quit: () => ipcRenderer.invoke('app:quit'),
