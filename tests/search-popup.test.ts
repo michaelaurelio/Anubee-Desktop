@@ -418,10 +418,14 @@ describe('search popup', () => {
   it('closeSearchPopup closes the open popup and keeps its state', async () => {
     P.openSearchPopup()
     await typeAndRun('xbin')
+    q<HTMLButtonElement>('.sp-case').click()
+    Array.from(document.querySelectorAll<HTMLButtonElement>('.sp-scope button')).find(b => b.textContent === 'args')!.click()
+    await vi.advanceTimersByTimeAsync(0)
+    key('ArrowDown')
     P.closeSearchPopup()
     expect(P.isSearchPopupOpen()).toBe(false)
     expect(M.isModalOpen()).toBe(false)
-    expect(P.searchPopupState()).toMatchObject({ text: 'xbin', open: false })
+    expect(P.searchPopupState()).toEqual({ text: 'xbin', caseSensitive: true, scope: 'args', open: false, activeId: 2 })
   })
 
   it('closeSearchPopup leaves another open modal alone', () => {
