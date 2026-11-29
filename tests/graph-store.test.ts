@@ -872,3 +872,42 @@ describe('GraphStore.recordChain', () => {
     expect(r.nodes).toContain('nat:libandroid_runtime.so!SpecializeCommon')
   })
 })
+
+describe('GraphStore search', () => {
+  const P = { limit: 100, offset: 0 }
+  it('narrows rows to the search and flags where it matched', async () => {
+    store = new GraphStore(); await store.ingest(fixture())
+    const rows = await store.table({}, P, undefined, { text: 'magisk' })
+    expect(rows.map(r => r.id)).toEqual([2])
+    expect(rows[0].searchHit).toEqual({ stack: false, args: true })
+    const st = await store.table({}, P, undefined, { text: 'check_su' })
+    expect(st.map(r => r.id)).toEqual([1, 2])
+    expect(st[0].searchHit).toEqual({ stack: true, args: false })
+  })
+  it('ANDs the search with the filter in table and count', async () => {
+    store = new GraphStore(); await store.ingest(fixture())
+    expect((await store.table({ tid: 202 }, P, undefined, { text: 'libc' })).map(r => r.id)).toEqual([3, 4])
+    expect(await store.count({ tid: 202 }, undefined, { text: 'libc' })).toBe(2)
+    expect(await store.count({ tid: 101 }, undefined, { text: 'libc' })).toBe(0)
+  })
+  it('honours caseSensitive and matches metacharacters literally', async () => {
+    store = new GraphStore(); await store.ingest(fixture())
+    expect((await store.table({}, P, undefined, { text: 'MAGISK' })).map(r => r.id)).toEqual([2])
+    expect(await store.table({}, P, undefined, { text: 'MAGISK', caseSensitive: true })).toEqual([])
+    expect(await store.count({}, undefined, { text: 'check%su' })).toBe(0)
+    expect(await store.count({}, undefined, { text: 'check_su' })).toBe(2)
+  })
+  it('without a search, rows carry no searchHit and the funnel text still works', async () => {
+    store = new GraphStore(); await store.ingest(fixture())
+    const rows = await store.table({}, P)
+    expect(rows.every(r => r.searchHit === undefined)).toBe(true)
+    expect((await store.table({ text: 'magisk' }, P)).map(r => r.id)).toEqual([2])
+  })
+  it('searches a funcs run', async () => {
+    store = new GraphStore(); await store.ingest(funcsFixture())
+    const rows = await store.table({}, P, undefined, { text: 'checkRoot' })
+    expect(rows.map(r => r.id)).toEqual([1])
+    expect(rows[0].searchHit?.stack).toBe(true)
+    expect(await store.count({}, undefined, { text: 'nomatch' })).toBe(0)
+  })
+})

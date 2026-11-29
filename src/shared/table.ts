@@ -12,6 +12,8 @@ export interface TableRow {
   topJava: string | null
   topNative: string | null
   arg: string
+  // Set only when a table search is active: where it matched.
+  searchHit?: { stack: boolean; args: boolean }
   // funcs rows:
   fn?: string
   caller?: string | null
