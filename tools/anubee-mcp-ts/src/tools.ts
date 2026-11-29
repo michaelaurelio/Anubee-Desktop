@@ -49,7 +49,7 @@ const rule = z.object({}).passthrough().describe('A RASP rule object.')
 const DEVICE = ' This is a device action: it prompts for confirmation on the device (the Anubee Desktop window) before it runs.'
 
 const pageShape = {
-  limit: z.number().int().positive().optional().describe('Page size (default 100).'),
+  limit: z.number().int().min(1).max(500).optional().describe('Page size (default 100, max 500).'),
   offset: z.number().int().nonnegative().optional().describe('Row offset (default 0).'),
 }
 const page = (i: Record<string, unknown>) => ({ limit: (i.limit as number) ?? 100, offset: (i.offset as number) ?? 0 })

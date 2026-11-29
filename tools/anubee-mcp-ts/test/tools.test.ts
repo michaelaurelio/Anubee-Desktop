@@ -30,6 +30,11 @@ describe('search input', () => {
     expect(schema.safeParse({ search: { text: 'x' }, limit: 501 }).success).toBe(false)
     expect(schema.safeParse({ search: { text: 'x', scope: 'bogus' } }).success).toBe(false)
   })
+  it('list_events caps limit at 500', () => {
+    const schema = z.object(TOOLS.find(x => x.name === 'list_events')!.inputSchema)
+    expect(schema.safeParse({ limit: 500 }).success).toBe(true)
+    expect(schema.safeParse({ limit: 501 }).success).toBe(false)
+  })
   it('table_position maps to graph.position', () => {
     const t = TOOLS.find(x => x.name === 'table_position')!
     expect(t.command).toBe('graph.position')
