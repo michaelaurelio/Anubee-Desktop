@@ -963,6 +963,11 @@ describe('GraphStore.search and position', () => {
       expect(r.rows[0].snippet.length).toBeLessThanOrEqual(512)
     }
   })
+  it('a huge offset does not throw (no exponent form in OFFSET)', async () => {
+    store = new GraphStore(); await store.ingest(fixture())
+    await expect(store.table({}, { limit: 10, offset: 1e21 })).resolves.toEqual([])
+    await expect(store.search({}, { text: 'check_su' }, { limit: 10, offset: 1e21 })).resolves.toEqual(expect.objectContaining({ rows: [] }))
+  })
   it('a blank or malformed search returns nothing, not every row', async () => {
     store = new GraphStore(); await store.ingest(fixture())
     expect(await store.search({}, { text: '   ' }, P)).toEqual({ total: 0, rows: [] })

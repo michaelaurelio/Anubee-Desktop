@@ -178,7 +178,7 @@ function clampPage(
   const off = Math.trunc(Number(page?.offset))
   return {
     limit: Number.isFinite(lim) ? Math.min(max, Math.max(floor, lim)) : fallback,
-    offset: Number.isFinite(off) ? Math.max(0, off) : 0,
+    offset: Number.isFinite(off) ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, off)) : 0,
   }
 }
 
