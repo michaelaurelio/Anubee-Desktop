@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { wireModRun, viewAfterLoad } from '../src/renderer/mod-run-wire'
+import { wireModRun, viewAfterLoad, hidesTable } from '../src/renderer/mod-run-wire'
 
 function bridge() {
   const h: { loaded?: (p: unknown) => void; error?: (m: string) => void } = {}
@@ -32,4 +32,9 @@ describe('wireModRun', () => {
 describe('viewAfterLoad', () => {
   it('leaves the Run view for the graph when a syscall run loads', () => expect(viewAfterLoad('run')).toBe('graph'))
   it.each(['graph', 'flame', 'libs'] as const)('keeps %s', v => expect(viewAfterLoad(v)).toBe(v))
+})
+
+describe('hidesTable', () => {
+  it.each(['libs', 'run'] as const)('%s hides the record table', v => expect(hidesTable(v)).toBe(true))
+  it.each(['graph', 'flame'] as const)('%s shows the record table', v => expect(hidesTable(v)).toBe(false))
 })

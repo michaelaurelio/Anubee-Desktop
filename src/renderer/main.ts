@@ -53,7 +53,7 @@ import { showModal, closeModal, isModalOpen } from './modal'
 import { initLoadingUi, ingest, graph, errorToast } from './loading-ui'
 import { createRunView } from './run-view'
 import { reportOpenError, guardOpen } from './open-error'
-import { wireModRun, viewAfterLoad, type AppView } from './mod-run-wire'
+import { wireModRun, viewAfterLoad, hidesTable, type AppView } from './mod-run-wire'
 import { renderLogModal } from './log-view'
 import { logAppend } from './log-store'
 import { runLogged } from './run-logged'
@@ -460,7 +460,7 @@ function showView(view: AppView): void {
   document.getElementById('flame')?.classList.toggle('hidden', view !== 'flame')
   document.getElementById('libs')?.classList.toggle('hidden', view !== 'libs')
   document.getElementById('run')?.classList.toggle('hidden', view !== 'run')
-  const sideless = view === 'libs' || view === 'run'
+  const sideless = hidesTable(view)
   document.getElementById('cmdbar')?.classList.toggle('hidden', sideless)
   document.getElementById('main')?.classList.toggle('no-cmdbar', sideless)
   showTablePanel(!sideless && activeRunId !== undefined)
@@ -1388,7 +1388,7 @@ wireGraphFind(cy, {
 })
 wireFindKeys({
   onFind: () => {
-    if (currentView === 'libs') return
+    if (hidesTable(currentView)) return
     if (!isSearchPopupOpen() && document.getElementById('table')?.classList.contains('collapsed')) document.getElementById('tab-left')?.click()
     openSearchPopup()
   },
