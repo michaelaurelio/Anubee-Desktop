@@ -30,7 +30,10 @@ import { renderFlame } from './flame-view'
 import { buildFlame } from '@shared/flame-shape'
 import { GRAPH_SLICE_CAP, FLAME_CHAIN_CAP, FLAME_NODE_CAP } from '@shared/caps'
 import type { GraphSlice } from '@shared/graph-shape'
-import type { Filter } from '@shared/filter'
+import type { Filter, Search } from '@shared/filter'
+import { wireTableSearch, activeSearch, hideTableSearch, openTableSearch, resetTableSearch, setTableSearchCount } from './table-search'
+import { wireFindKeys } from './find-keys'
+import { wireGraphFind, openGraphFind, closeGraphFind, refreshGraphFind } from './graph-find'
 import {
   renderCapabilityForm, renderEngineSegments, specsDirRow, applySpecChoices,
   applyFieldErrors, renderDot, appendConsoleLine, appendConsoleLines, CONSOLE_LINE_CAP,
@@ -116,6 +119,12 @@ const cy = cytoscape({
       'width': 3.5, 'arrow-scale': 1.3, 'opacity': 1, 'z-index': 10,
     } },
     { selector: 'node.highlighted', style: { 'border-width': 3, 'z-index': 10 } },
+    // Graph find rings: an outline, so the kind border and the record-path highlight stay readable.
+    { selector: 'node.find-hit', style: {
+      'outline-width': 2, 'outline-color': tc.find, 'outline-style': 'dashed', 'outline-offset': 4, 'outline-opacity': 1,
+    } },
+    { selector: 'node.find-cur', style: { 'outline-style': 'solid', 'outline-width': 3 } },
+    { selector: 'node.dimmed.find-hit', style: { 'opacity': 0.55 } },
   ],
 })
 
@@ -256,6 +265,9 @@ let graphDrawn = false // a slice is on the canvas, so graphFilter describes wha
 // The filter the table last rendered with. currentFilter() also includes omni-bar
 // edits not yet applied (a Space-made chip does not re-query), so get_view reports this.
 let tableFilter: Filter = {}
+// The search the table last rendered with; kept apart from tableFilter so it can never reach a graph query.
+let tableSearch: Search | undefined
+const tableEpoch = makeEpoch() // drops a slower, older table fetch that resolves after a newer one
 const selEpoch = makeEpoch() // guards stale-async paints across row-select / node-tap / canvas-clear
 let currentLayout: ColumnLayout = parseLayout(activeEngine, savedColumns(activeEngine))
 
@@ -274,20 +286,25 @@ function tableBadgeFor(row: TableRow): string {
 
 // Paging (prev / next / first / last / jump) passes tableFilter so it only moves
 // the page window: omni-bar text not yet applied must not slip in under a stale total.
-async function refreshTable(filter: Filter = currentFilter()): Promise<void> {
-  const [rows, total] = await Promise.all([
-    window.anubee.table(filter, { limit: TABLE_PAGE, offset: tableOffset }, activeRunId),
-    window.anubee.count(filter, activeRunId),
+async function refreshTable(filter: Filter = currentFilter(), search: Search | undefined = activeSearch()): Promise<void> {
+  const e = tableEpoch.bump()
+  const [rows, total, ofTotal] = await Promise.all([
+    window.anubee.table(filter, { limit: TABLE_PAGE, offset: tableOffset }, activeRunId, search),
+    window.anubee.count(filter, activeRunId, search),
+    search ? window.anubee.count(filter, activeRunId) : Promise.resolve(undefined),
   ])
+  if (!tableEpoch.isCurrent(e)) return // a newer refresh superseded this one; it owns the repaint
   tableFilter = filter
+  tableSearch = search
   tableTotal = total
   currentLayout = parseLayout(activeEngine, savedColumns(activeEngine))
   const elapsedMax = rows.reduce((m, r) => Math.max(m, r.elapsed ?? 0), 0)
-  renderTable(rows, currentLayout.columns, selectRow, tableBadgeFor, elapsedMax)
+  renderTable(rows, currentLayout.columns, selectRow, tableBadgeFor, elapsedMax, search)
   const scroll = document.querySelector<HTMLElement>('#table .table-scroll')
   if (scroll) { applyWidths(scroll, currentLayout.widths); wireColGrips(scroll) }
   if (selectedRowId !== undefined) highlightTableRow(selectedRowId) // survive paging/filter/column re-render
-  renderPager(tableOffset, rows.length, total, TABLE_PAGE)
+  renderPager(tableOffset, rows.length, total, TABLE_PAGE, ofTotal)
+  if (search) setTableSearchCount(total)
 }
 
 // Wire drag-resize + double-click-to-autofit on each column's grip. Window-level
@@ -426,6 +443,7 @@ function showView(view: 'graph' | 'flame' | 'libs'): void {
   // "No run loaded" must not paint over the Libraries view - it needs no loaded
   // run (Live device capture works without one) and the overlay swallows clicks.
   document.getElementById('empty-state')?.classList.toggle('hidden', view === 'libs' || activeRunId !== undefined)
+  if (view !== 'graph') closeGraphFind()
   if (view === 'flame') void refreshFlame()
   if (view === 'libs') libView.refresh()
   for (const [id, v] of [['tab-graph', 'graph'], ['tab-flame', 'flame'], ['tab-libs', 'libs']] as const) {
@@ -456,6 +474,7 @@ async function renderSlice(slice: GraphSlice): Promise<void> {
     ? `graph truncated · ${coverageChip}` : coverageChip)
   redrawBadges()
   void recolorRasp()
+  refreshGraphFind()
 }
 
 async function selectRow(row: TableRow): Promise<void> {
@@ -584,6 +603,7 @@ function applyGraphTheme(next: Theme): void {
     .selector('node[kind = "syscall"]').style({ 'border-color': c.syscall })
     .selector('node[kind = "func"]').style({ 'border-color': c.func })
     .selector('edge').style({ 'line-color': c.edge, 'target-arrow-color': c.edge })
+    .selector('node.find-hit').style({ 'outline-color': c.find })
     .selector('edge.highlighted').style({ 'line-color': c.labelText, 'target-arrow-color': c.labelText, 'width': 3.5, 'arrow-scale': 1.3 })
     .update()
 }
@@ -664,6 +684,7 @@ async function refreshDiff(): Promise<void> {
       graphDrawn = true
       await runElkLayout(cy)
       cy.fit(undefined, 48)
+      refreshGraphFind()
     })
 }
 
@@ -1176,6 +1197,9 @@ window.anubee.onLoaded(s => {
   currentNode = undefined // a prior run's open node / drawn graph no longer applies
   graphDrawn = false
   graphFilter = {}
+  resetTableSearch()
+  tableSearch = undefined
+  closeGraphFind()
   document.getElementById('empty-state')?.classList.add('hidden')
   showTablePanel(true)
   document.getElementById('graph-empty')?.classList.remove('hidden')
@@ -1245,6 +1269,7 @@ window.anubee.onMcpViewRequest(r => {
   window.anubee.respondMcpViewRequest(r.id, buildViewSnapshot({
     activeRunId, engine: activeEngine, view: currentView, runB, diffMode,
     filter: tableFilter, filterText: currentFilterText(),
+    search: tableSearch,
     graphFilter, graphDrawn, selectedRowId, currentNode,
     tableOffset, tableLimit: TABLE_PAGE,
   }))
@@ -1268,19 +1293,19 @@ document.getElementById('mcp-btn')?.addEventListener('click', () => {
 })
 document.getElementById('pager-prev')?.addEventListener('click', () => {
   tableOffset = Math.max(0, tableOffset - TABLE_PAGE)
-  void refreshTable(tableFilter)
+  void refreshTable(tableFilter, tableSearch)
 })
 document.getElementById('pager-next')?.addEventListener('click', () => {
   tableOffset += TABLE_PAGE
-  void refreshTable(tableFilter)
+  void refreshTable(tableFilter, tableSearch)
 })
 document.getElementById('pager-first')?.addEventListener('click', () => {
   tableOffset = 0
-  void refreshTable(tableFilter)
+  void refreshTable(tableFilter, tableSearch)
 })
 document.getElementById('pager-last')?.addEventListener('click', () => {
   tableOffset = lastPageOffset(tableTotal, TABLE_PAGE)
-  void refreshTable(tableFilter)
+  void refreshTable(tableFilter, tableSearch)
 })
 // Jump the table to the page holding row n and flash it. Only the page window
 // moves: the filter, the drawn graph and the selected row are left alone.
@@ -1288,7 +1313,7 @@ async function jumpToPosition(n: number): Promise<void> {
   const pos = clampPosition(n, tableTotal)
   if (pos === 0) return
   tableOffset = pageOffsetFor(n, tableTotal, TABLE_PAGE)
-  await refreshTable(tableFilter)
+  await refreshTable(tableFilter, tableSearch)
   const scroll = document.querySelector<HTMLElement>('#table .table-scroll')
   if (scroll) flashTableRow(scroll, pos - 1 - tableOffset)
 }
@@ -1301,6 +1326,19 @@ async function jumpToPosition(n: number): Promise<void> {
     wireRangeEdit({ range, editor, input, totalLabel, total: () => tableTotal, current: () => tableOffset + 1, onJump: n => void jumpToPosition(n) })
   }
 }
+wireTableSearch({
+  apply: () => { tableOffset = 0; void refreshTable() },
+  canOpen: () => activeRunId !== undefined && currentView !== 'libs',
+  onOpen: () => {
+    closeGraphFind()
+    if (document.getElementById('table')?.classList.contains('collapsed')) document.getElementById('tab-left')?.click()
+  },
+})
+wireGraphFind(cy, {
+  canOpen: () => currentView === 'graph' && cy.nodes().length > 0,
+  onOpen: () => hideTableSearch(),
+})
+wireFindKeys({ onFind: openTableSearch, onGraphFind: openGraphFind, blocked: () => isModalOpen() || activeRunId === undefined })
 wireFilterControls(() => { tableOffset = 0; void refreshTable(); refreshMiddle() })
 setTagResolver(cat => resolveTagTargets(tags, cat))
 wireExport()
