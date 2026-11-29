@@ -334,8 +334,8 @@ export class GraphStore {
     runId?: number,
   ): Promise<TableRow[]> {
     const rid = this.resolveRun(runId)
-    const limit = Math.max(0, Math.trunc(page.limit))
-    const offset = Math.max(0, Math.trunc(page.offset))
+    const limit = Math.min(500, Math.max(0, Math.trunc(page.limit) || 0))
+    const offset = Math.max(0, Math.trunc(page.offset) || 0)
     const { where, params } = filterToSql(filter)
     if (this.engineOf(rid) === 'funcs') {
       // Calls are filtered in a CTE (single ev scope, so the shared filter's

@@ -84,6 +84,12 @@ describe('GraphStore.ingest funcs', () => {
 })
 
 describe('GraphStore.table', () => {
+  it('caps the page size and tolerates non-finite paging', async () => {
+    store = new GraphStore()
+    await store.ingest(fixture())
+    expect(await store.table({}, { limit: 100000, offset: 0 })).toEqual(await store.table({}, { limit: 500, offset: 0 }))
+    await expect(store.table({}, { limit: NaN, offset: NaN })).resolves.toBeDefined()
+  })
   it('returns rows with derived hasJava / topJava / topNative', async () => {
     store = new GraphStore()
     await store.ingest(fixture())
