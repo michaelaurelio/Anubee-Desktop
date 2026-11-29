@@ -618,6 +618,7 @@
       .pager .rng { font: 11px var(--mono); color: var(--muted); padding: 0 4px; }
       .pager #pager-range { cursor: text; border: 1px dashed transparent; border-radius: 4px; }
       .pager #pager-range:hover { border-color: var(--border); color: var(--text); }
+      .pager-of { color: var(--muted); }
       .pager-edit { display: inline-flex; align-items: center; gap: 4px; }
       #pager-input { width: 8ch; background: var(--input-bg); border: 1px solid var(--accent); border-radius: 4px;
         color: var(--text); font: 11px var(--mono); padding: 2px 5px; outline: none; }
@@ -806,6 +807,7 @@
             <button id="pager-prev" class="icon-btn" title="previous page"><svg class="ic" viewBox="0 0 24 24"><use href="#i-cl"/></svg></button>
             <span class="rng" id="pager-range" title="click to jump to a row">0 / 0</span>
             <span id="pager-edit" class="pager-edit hidden"><input id="pager-input" type="text" inputmode="numeric" size="8" aria-label="jump to row" /><span id="pager-total" class="rng"></span></span>
+            <span id="pager-of" class="rng pager-of hidden"></span>
             <button id="pager-next" class="icon-btn" title="next page"><svg class="ic" viewBox="0 0 24 24"><use href="#i-cr"/></svg></button>
             <button id="pager-last" class="icon-btn" title="last page"><svg class="ic" viewBox="0 0 24 24"><use href="#i-cfr"/></svg></button>
           </div>
