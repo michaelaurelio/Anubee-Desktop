@@ -84,6 +84,17 @@ describe('GraphStore.ingest funcs', () => {
 })
 
 describe('GraphStore.table', () => {
+  it('reads up to 5000 events for node offsets but caps nodeEvents at 500', async () => {
+    store = new GraphStore()
+    await store.ingest(fixture())
+    const spy = vi.spyOn(store as any, 'rows')
+    await store.nodeOffsets('nat:libexample.so', {})
+    await store.nodeEvents('sys:openat', {}, 100000)
+    const sqls = spy.mock.calls.map(c => String(c[0])).filter(q => q.includes('LIMIT'))
+    expect(sqls.some(q => q.includes('LIMIT 5000 OFFSET 0'))).toBe(true)
+    expect(sqls[sqls.length - 1]).toMatch(/LIMIT 500 OFFSET 0/)
+    spy.mockRestore()
+  })
   it('keeps every page window finite and capped', async () => {
     store = new GraphStore()
     await store.ingest(fixture())

@@ -172,11 +172,12 @@ function clampPage(
   page: { limit?: unknown; offset?: unknown } | undefined,
   floor: number,
   fallback: number,
+  max = MAX_PAGE,
 ): { limit: number; offset: number } {
   const lim = Math.trunc(Number(page?.limit))
   const off = Math.trunc(Number(page?.offset))
   return {
-    limit: Number.isFinite(lim) ? Math.min(MAX_PAGE, Math.max(floor, lim)) : fallback,
+    limit: Number.isFinite(lim) ? Math.min(max, Math.max(floor, lim)) : fallback,
     offset: Number.isFinite(off) ? Math.max(0, off) : 0,
   }
 }
@@ -648,9 +649,22 @@ export class GraphStore {
     runId?: number,
     offset = 0,
   ): Promise<(SyscallEvent | FuncEvent)[]> {
+    return this.nodeEventsUpTo(nodeId, filter, limit, offset, runId, MAX_PAGE)
+  }
+
+  // `max` is 500 for the IPC/MCP-reachable nodeEvents; nodeOffsets passes its own
+  // internal 5000.
+  private async nodeEventsUpTo(
+    nodeId: string,
+    filter: Filter,
+    limit: number,
+    offset: number,
+    runId: number | undefined,
+    max: number,
+  ): Promise<(SyscallEvent | FuncEvent)[]> {
     const rid = this.resolveRun(runId)
     const { where, params } = filterToSql(filter)
-    const { limit: lim, offset: off } = clampPage({ limit, offset }, 0, 500)
+    const { limit: lim, offset: off } = clampPage({ limit, offset }, 0, 500, max)
     if (this.engineOf(rid) === 'funcs') {
       const fnScoped = `run_id = ${rid} AND type = 'call' AND span IS NULL AND (${where})`
       const cte =
@@ -801,7 +815,7 @@ export class GraphStore {
 
     // Capped at 5000 events: for a very hot node this silently under-aggregates
     // `count` past the cap (tracked in BACKLOG).
-    const events = await this.nodeEvents(nodeId, filter, 5000, rid)
+    const events = await this.nodeEventsUpTo(nodeId, filter, 5000, 0, rid, 5000)
 
     // vaddr(hex) -> accumulating row.
     const acc = new Map<string, OffsetRow>()
