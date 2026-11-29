@@ -162,7 +162,7 @@ chrome-bar + File-dropdown + segmented switch + separate filter bar.
   Grammar and chip-folding live in `src/shared/omni-parse.ts` (`splitWords`,
   `matchToken`, `filterFromParts`); the DOM wiring is
   `src/renderer/filter-controls.ts`. Free text (anything left after chips are
-  pulled out) searches the syscall name, java and native stack frames, and
+  pulled out) matches the syscall name, java and native stack frames, and
   every arg field - `args`, `string_args`, `fd_args`, `decoded_args`,
   `sock_args`, `out_args` - plus the scalar `sock_addr` field (a `connect`
   record's socket destination, e.g. the Frida abstract socket `@/frida-...`),
@@ -197,6 +197,31 @@ chrome-bar + File-dropdown + segmented switch + separate filter bar.
   `tag.exist:`/`tag.name:` currently match only `sys:`/`nat:`/`java:` node
   targets recorded on a confirmed tag; edge (`edge:src=>dst`) and funcs-callee
   (`fn:`) tag targets are not yet matched per record (see `BACKLOG.md`).
+
+- **Filter, Search and Find.** Three separate tools, with fixed names used
+  everywhere (UI, code, MCP):
+  - **Filter** (funnel bar, `#f-text`, `Filter` / `filterToSql` in
+    `src/shared/filter.ts`) narrows the events that **both** the table and
+    the graph are built from. A row click draws its graph slice from the
+    filter (`filterForRow`) only.
+  - **Search** (Ctrl+F, `#tsearch`, `Search` / `searchToSql`,
+    `src/renderer/table-search.ts`) narrows only the **table rows**, inside
+    the filtered rows (filter AND search). It is temporary: it applies only
+    while its bar is open, 250 ms after typing stops or at once on Enter.
+    Closing the bar (Esc or `×`) clears it and the table returns to the
+    filtered rows. Ctrl+F reopens it with the last text and re-applies it.
+    It never reaches a graph, flame, diff or node query. It is a literal,
+    case-insensitive substring (`Aa` toggles case) over the syscall name,
+    stack frames, args and the funcs callee. Matches are marked in the rows,
+    with an `in backtrace` / `in args` tag where the hit is not visible. The
+    pager reads `1-N / N of M` (M = filtered rows).
+  - **Find** (Ctrl+Shift+F, `#gfind`, `src/renderer/graph-find.ts`) rings
+    matching nodes on the drawn graph and pans between them (`‹` `›`). It
+    narrows nothing and never queries the database.
+
+  Search and Find bars are independent; both can be open at once. MCP:
+  `list_events` / `count_events` take a `filter` and an optional `search`;
+  graph tools take only a `filter`; `get_view` reports both.
 
 - **Modals.** Export and Diff now open as modals from their rail buttons
   (`#export-btn`, `#diff-btn`), joining Capture, Rules, and Suggestions as
