@@ -34,12 +34,18 @@ claude mcp add anubee -- node /<path-to-directory>/Anubee-Desktop/tools/anubee-m
 Tools are grouped by tier. Most take an optional `runId` (defaults to the
 active run) and an optional `filter` object.
 
+**Filter vs search.** A `filter` (the app's funnel bar) narrows the events
+that both the table and the graph are built from. A `search` (the app's
+Ctrl+F bar) is a temporary literal substring that narrows only the table
+rows, within the filtered rows. Only `list_events` and `count_events` take a
+`search`; graph tools never do.
+
 ### Reads
 
 - `list_runs` - list loaded runs with event counts
 - `coverage` - coverage summary for a run
-- `query` - page through syscall/function events matching a filter
-- `count` - count events matching a filter
+- `list_events` - page through syscall/function events (table rows) matching a filter, optionally narrowed further by a search
+- `count_events` - count events matching a filter, and a search when given
 - `get_event` - fetch one event by id
 - `record_chain` - fetch the record chain around an event id
 - `node_events` - page through the events behind a graph node

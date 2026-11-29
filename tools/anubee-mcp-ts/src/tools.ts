@@ -27,7 +27,11 @@ const filter = z
     tagName: z.string().optional(),
     tagTargets: z.object({ syscalls: z.array(z.string()), natFrames: z.array(z.string()), javaMethods: z.array(z.string()) }).optional(),
   })
-  .describe('Event filter; all present fields AND together. Empty object matches everything.')
+  .describe(
+    'Filter (the funnel bar): narrows the events that both the table and the graph are built from. ' +
+    'All present fields AND together; text is a case-insensitive substring over syscall, stack frames and args. ' +
+    'Empty object matches everything.',
+  )
 
 const runId = z.number().int().optional().describe('Run id; defaults to the active run.')
 const nodeId = z.string().describe('Graph node id, e.g. "sys:openat", "nat:libc.so!open", "java:com.foo.Bar.baz".')
@@ -51,7 +55,10 @@ const pageShape = {
 const page = (i: Record<string, unknown>) => ({ limit: (i.limit as number) ?? 100, offset: (i.offset as number) ?? 0 })
 const search = z
   .object({ text: z.string().max(1024), caseSensitive: z.boolean().optional() })
-  .describe('Table search: literal substring ANDed with filter; never affects graph tools')
+  .describe(
+    'Search (the Ctrl+F bar): a temporary literal substring that narrows the table rows further, ' +
+    'within the filtered rows (ANDed with filter). It never affects the graph; graph tools do not take it.',
+  )
 const f = (i: Record<string, unknown>) => (i.filter as object | undefined) ?? {}
 
 export const TOOLS: ToolDef[] = [
@@ -62,12 +69,14 @@ export const TOOLS: ToolDef[] = [
     inputSchema: { runId }, mapArgs: (i) => ({ runId: i.runId }),
   },
   {
-    name: 'query', command: 'graph.table', description: 'Page through syscall/function events matching a filter.',
+    name: 'list_events', command: 'graph.table',
+    description: 'Page through syscall/function events (the table rows): the filter narrows them, and an optional search narrows them further within the filtered rows.',
     inputSchema: { filter: filter.optional(), search: search.optional(), ...pageShape, runId },
     mapArgs: (i) => ({ filter: f(i), search: i.search, page: page(i), runId: i.runId }),
   },
   {
-    name: 'count', command: 'graph.count', description: 'Count events matching a filter.',
+    name: 'count_events', command: 'graph.count',
+    description: 'Count syscall/function events (table rows) matching the filter, and the search when given.',
     inputSchema: { filter: filter.optional(), search: search.optional(), runId }, mapArgs: (i) => ({ filter: f(i), search: i.search, runId: i.runId }),
   },
   {
@@ -156,8 +165,9 @@ export const TOOLS: ToolDef[] = [
       'compare run and diff mode, the filter the table currently shows (filter), the table search (search; null when none), the omni bar text as typed (filterText; may ' +
       'include edits not yet applied with Enter), the filter the on-screen graph was ' +
       'drawn with (graphFilter; can differ from filter because the graph redraws only on row selection), the selected record ' +
-      'id and graph node, and the table page. To reproduce the table, pass filter and search (when non-null) with runId: activeRunId to query or count. ' +
-      "search narrows only the table; graphFilter never includes it. Use get_event for a record's contents.",
+      'id and graph node, and the table page. To reproduce the table, pass filter and search (when non-null) with runId: activeRunId to list_events or count_events. ' +
+      "The filter narrows both table and graph; the search narrows only the table, and only while the user's search bar is open. " +
+      "graphFilter never includes the search. Use get_event for a record's contents.",
     inputSchema: {}, mapArgs: () => undefined,
   },
 

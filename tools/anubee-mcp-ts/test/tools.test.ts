@@ -14,9 +14,9 @@ const COMMANDS = [
 ]
 
 describe('search input', () => {
-  const q = TOOLS.find(t => t.name === 'query')!
-  const c = TOOLS.find(t => t.name === 'count')!
-  it('query and count forward search', () => {
+  const q = TOOLS.find(t => t.name === 'list_events')!
+  const c = TOOLS.find(t => t.name === 'count_events')!
+  it('list_events and count_events forward search', () => {
     expect(q.mapArgs({ filter: {}, search: { text: 'maps' } })).toMatchObject({ search: { text: 'maps' } })
     expect(c.mapArgs({ search: { text: 'maps', caseSensitive: true } })).toMatchObject({ search: { text: 'maps', caseSensitive: true } })
   })
@@ -42,9 +42,23 @@ describe('TOOLS', () => {
     for (const t of TOOLS.filter((x) => x.command.startsWith('capture.') || x.command.startsWith('nativelib.') && x.command !== 'nativelib.table'))
       expect(t.description.toLowerCase()).toContain('confirmation on the device')
   })
+  it('names no tool query or count (ambiguous between filter and search)', () => {
+    const names = new Set(TOOLS.map((t) => t.name))
+    expect(names.has('query')).toBe(false)
+    expect(names.has('count')).toBe(false)
+  })
+  it('describes filter and search as distinct inputs', () => {
+    // What agents see: the JSON schema the MCP server publishes.
+    const js = z.toJSONSchema(z.object(TOOLS.find(t => t.name === 'list_events')!.inputSchema)) as
+      { properties: Record<string, { description?: string }> }
+    expect(js.properties.filter.description).toMatch(/^Filter\b/)
+    expect(js.properties.filter.description).toMatch(/graph/)
+    expect(js.properties.search.description).toMatch(/^Search\b/)
+    expect(js.properties.search.description).toMatch(/within the filtered/)
+  })
   it('has the key tool names', () => {
     const names = new Set(TOOLS.map((t) => t.name))
-    for (const n of ['query', 'confirm_suggestion', 'backtraces', 'start_capture', 'get_view']) expect(names.has(n)).toBe(true)
+    for (const n of ['list_events', 'count_events', 'confirm_suggestion', 'backtraces', 'start_capture', 'get_view']) expect(names.has(n)).toBe(true)
   })
   it('forwards args through a mock call', async () => {
     const calls: { command: string; args: unknown }[] = []
@@ -53,7 +67,7 @@ describe('TOOLS', () => {
       const t = TOOLS.find((x) => x.name === name)!
       return fakeCall(t.command, t.mapArgs(input))
     }
-    await run('query', { filter: { syscall: 'openat' }, runId: 2 })
+    await run('list_events', { filter: { syscall: 'openat' }, runId: 2 })
     await run('confirm_suggestion', { suggestion: { target: 'sys:openat', category: 'x' }, offset: '0x10' })
     await run('backtraces', { id: 7 })
     expect(calls[0]).toEqual({ command: 'graph.table', args: { filter: { syscall: 'openat' }, page: { limit: 100, offset: 0 }, runId: 2 } })
