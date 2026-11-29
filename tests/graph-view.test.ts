@@ -23,6 +23,8 @@ describe('sliceToElements', () => {
     const els = sliceToElements(slice)
     expect(els.nodes).toHaveLength(2)
     expect(els.nodes[0].data).toMatchObject({ id: 'sys:openat', kind: 'syscall', label: '■ openat', count: 1 })
+    expect(els.nodes[0].data.full).toBe('openat')
+    expect(els.nodes[1].data.full).toBe('check (libexample.so)')
     expect(els.edges).toHaveLength(1)
     expect(els.edges[0].data).toMatchObject({ source: 'nat:libexample.so!check', target: 'sys:openat', count: 3 })
   })

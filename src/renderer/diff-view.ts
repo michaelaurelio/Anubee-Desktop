@@ -18,12 +18,12 @@ export function filterDiffRows(rows: DiffRow[], mode: DiffMode, tagged: Set<stri
 }
 
 export function mergedToElements(slice: MergedSlice): {
-  nodes: { data: { id: string; label: string; kind: string; count: number; presence: string } }[]
+  nodes: { data: { id: string; label: string; full: string; kind: string; count: number; presence: string } }[]
   edges: { data: { id: string; source: string; target: string; count: number; presence: string } }[]
 } {
   return {
     nodes: slice.nodes.map(n => ({
-      data: { id: n.id, label: truncateLabel(n.label), kind: n.kind, count: n.count, presence: n.presence },
+      data: { id: n.id, label: truncateLabel(n.label), full: n.label, kind: n.kind, count: n.count, presence: n.presence },
     })),
     edges: slice.edges.map(e => ({
       data: { id: `${e.source}=>${e.target}`, source: e.source, target: e.target, count: e.count, presence: e.presence },

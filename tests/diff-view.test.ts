@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { presenceColor, filterDiffRows } from '../src/renderer/diff-view'
+import { presenceColor, filterDiffRows, mergedToElements } from '../src/renderer/diff-view'
 import type { DiffRow } from '../src/shared/diff'
 
 const row = (over: Partial<DiffRow>): DiffRow => ({
@@ -26,5 +26,16 @@ describe('diff-view helpers', () => {
   it('all mode passes everything through', () => {
     const rows = [row({ id: 'x', presence: 'A-only' }), row({ id: 'y' })]
     expect(filterDiffRows(rows, 'all', new Set())).toHaveLength(2)
+  })
+
+  it('carries the untruncated label as data.full', () => {
+    const long = 'very_long_symbol_name_scan_maps (libguard.so)'
+    const slice = {
+      nodes: [{ id: 'nat:libguard.so!x', kind: 'native', label: long, count: 1, presence: 'both' }],
+      edges: [], truncated: false,
+    } as any
+    const n = mergedToElements(slice).nodes[0]
+    expect(n.data.full).toBe(long)
+    expect(n.data.label).not.toBe(long)
   })
 })

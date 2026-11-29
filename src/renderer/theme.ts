@@ -14,16 +14,17 @@ export interface KindColors {
   labelBacking: string // backing behind cytoscape node labels; must contrast the canvas
   labelText: string // node-label text color; mirrors the --text token per theme
   edge: string
+  find: string // graph-find ring color
 }
 
 const DARK: KindColors = {
   java: '#8fbe7a', native: '#7fa0c8', syscall: '#e8845c', func: '#e0a94a',
   // warm edge tuned to read on the night canvas without fighting the war-red accent
-  labelBacking: '#211f26', labelText: '#e7e3d9', edge: '#6e6a63',
+  labelBacking: '#211f26', labelText: '#e7e3d9', edge: '#6e6a63', find: '#e0be6a',
 }
 const LIGHT: KindColors = {
   java: '#4f8a3f', native: '#3c6e9e', syscall: '#c25a34', func: '#b07c1e',
-  labelBacking: '#fbfaf6', labelText: '#201e1b', edge: '#c3bcaf',
+  labelBacking: '#fbfaf6', labelText: '#201e1b', edge: '#c3bcaf', find: '#8a6417',
 }
 
 export function themeColors(theme: Theme): KindColors {

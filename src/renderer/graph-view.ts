@@ -25,14 +25,14 @@ export function kindGlyph(kind: string): string {
 // Map an aggregated slice to cytoscape element definitions. Node/edge `data`
 // carries just what the stylesheet and inspector need.
 export function sliceToElements(slice: GraphSlice): {
-  nodes: { data: { id: string; label: string; kind: string; count: number }; classes: string }[]
+  nodes: { data: { id: string; label: string; full: string; kind: string; count: number }; classes: string }[]
   edges: { data: { id: string; source: string; target: string; count: number; w: number } }[]
 } {
   return {
     // classes mirrors data.kind as a cytoscape class (`.java`/`.native`/`.syscall`)
     // so RASP category selectors can combine `.native.suggested.rasp-<cat>`
     // without a second data-attribute lookup per style rule.
-    nodes: slice.nodes.map(n => ({ data: { id: n.id, label: `${kindGlyph(n.kind)} ${truncateLabel(n.label)}`, kind: n.kind, count: n.count }, classes: n.kind })),
+    nodes: slice.nodes.map(n => ({ data: { id: n.id, label: `${kindGlyph(n.kind)} ${truncateLabel(n.label)}`, full: n.label, kind: n.kind, count: n.count }, classes: n.kind })),
     edges: slice.edges.map(e => ({ data: { id: e.id, source: e.source, target: e.target, count: e.count, w: mapCount(e.count) } })),
   }
 }
