@@ -31,7 +31,7 @@ import { buildFlame } from '@shared/flame-shape'
 import { GRAPH_SLICE_CAP, FLAME_CHAIN_CAP, FLAME_NODE_CAP } from '@shared/caps'
 import type { GraphSlice } from '@shared/graph-shape'
 import type { Filter } from '@shared/filter'
-import { wireSearchPopup, openSearchPopup, isSearchPopupOpen, refreshSearchPopup, searchPopupState } from './search-popup'
+import { wireSearchPopup, openSearchPopup, closeSearchPopup, isSearchPopupOpen, refreshSearchPopup, searchPopupState } from './search-popup'
 import { makeRecordJump } from './record-jump'
 import { wireFindKeys } from './find-keys'
 import { wireGraphFind, openGraphFind, closeGraphFind, refreshGraphFind } from './graph-find'
@@ -464,6 +464,9 @@ function showView(view: AppView): void {
   document.getElementById('cmdbar')?.classList.toggle('hidden', sideless)
   document.getElementById('main')?.classList.toggle('no-cmdbar', sideless)
   showTablePanel(!sideless && activeRunId !== undefined)
+  // A mod run opened with Ctrl+O switches here without a closeModal(); the popup
+  // must not stay up to jump a table the view just hid.
+  if (sideless) closeSearchPopup()
   // "Pick a row" prompt only makes sense with a run loaded and no row picked;
   // without a run the "No run loaded" empty-state owns the canvas (else both paint).
   document.getElementById('graph-empty')?.classList.toggle('hidden', view !== 'graph' || selectedRowId !== undefined || activeRunId === undefined)

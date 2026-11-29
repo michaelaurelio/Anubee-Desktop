@@ -5,7 +5,7 @@ import type { Search, SearchScope } from '@shared/filter'
 import { MAX_SEARCH_LEN } from '@shared/filter'
 import type { SearchPage, SearchRow } from '@shared/search'
 import type { SearchView } from '@shared/view-snapshot'
-import { showModal, isModalOpen } from './modal'
+import { showModal, closeModal, isModalOpen } from './modal'
 import { makeEpoch } from './selection-epoch'
 import { trimAround, writeHighlighted } from './search-snippet'
 
@@ -44,6 +44,8 @@ let els: { input: HTMLInputElement; aa: HTMLButtonElement; scopes: HTMLButtonEle
 
 export function wireSearchPopup(h: SearchPopupHooks): void { hooks = h }
 export function isSearchPopupOpen(): boolean { return open }
+// Closes the popup if it is the open modal; any other modal is left alone.
+export function closeSearchPopup(): void { if (open) closeModal() }
 export function searchPopupState(): SearchPopupState { return { text, caseSensitive, scope, open, activeId } }
 
 const trimmed = (): string => text.trim().slice(0, MAX_SEARCH_LEN)

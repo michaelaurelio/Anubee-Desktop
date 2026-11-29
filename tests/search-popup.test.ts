@@ -379,4 +379,19 @@ describe('search popup', () => {
     expect(q('.sp-list').querySelector('b')).toBeNull()
     expect(rowsEl()[0].textContent).toContain('<img src=x onerror=1>xbin')
   })
+
+  it('closeSearchPopup closes the open popup and keeps its state', async () => {
+    P.openSearchPopup()
+    await typeAndRun('xbin')
+    P.closeSearchPopup()
+    expect(P.isSearchPopupOpen()).toBe(false)
+    expect(M.isModalOpen()).toBe(false)
+    expect(P.searchPopupState()).toMatchObject({ text: 'xbin', open: false })
+  })
+
+  it('closeSearchPopup leaves another open modal alone', () => {
+    M.showModal({ title: 'Open', render: () => {} })
+    P.closeSearchPopup()
+    expect(M.isModalOpen()).toBe(true)
+  })
 })
