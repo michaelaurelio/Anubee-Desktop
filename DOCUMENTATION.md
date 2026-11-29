@@ -231,7 +231,9 @@ chrome-bar + File-dropdown + segmented switch + separate filter bar.
     re-runs against the new run, keeping the text, case and scope and
     dropping the highlight. While open it re-runs when the table's filter
     changes. Ctrl+F is ignored in
-    the Libraries view and expands a collapsed table first.
+    the Libraries and Run views (they hide the table) and expands a collapsed
+    table first. Switching to either view, as a mod run opening does, closes
+    the popup.
   - **Find** (Ctrl+Shift+F, `#gfind`, `src/renderer/graph-find.ts`) rings
     matching nodes on the drawn graph and pans between them (`‹` `›`). It
     narrows nothing and never queries the database. Ctrl+Shift+F does
@@ -1941,6 +1943,9 @@ flowchart LR
   A copy button ignores clicks while its result label is showing.
 - **Refusals.** A syscall run opened through a final symlink, or from inside a
   folder named `payloads`, is refused.
+- **Search and Find.** The Run tab hides the record table and the filter bar, so
+  Ctrl+F (Search) is ignored there and an open Search popup closes when the tab
+  shows; Ctrl+Shift+F (Find) stays graph-only (see "Filter, Search and Find").
 - **Re-vendoring.** After an Anubee view change lands: `node scripts/vendor-mod-view.mjs
   [anubeeDir]`, run `npm test` (the drift test), commit the result.
 - **Screenshots.** `npm run shots` builds a synthetic lab tree in a temp folder from
