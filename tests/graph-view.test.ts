@@ -116,4 +116,11 @@ describe('sliceToElements edge width', () => {
     const slice = { nodes: [], edges: [{ id: 'e', source: 'a', target: 'b', count: 999 }] } as any
     expect(sliceToElements(slice).edges[0].data.w).toBeCloseTo(6)
   })
+
+  it('never carries a search key for syscall or func rows (search stays out of graph filters)', () => {
+    const fn = { id: 1, tid: 1, engine: 'func', syscall: '', retval: null, hasJava: false, topJava: null, topNative: null, arg: '', fn: 'libc.so!getProp', caller: null, elapsed: null } as never
+    expect(filterForRow(fn)).not.toHaveProperty('search')
+    expect(filterForRow(row({ hasJava: false, topJava: null, syscall: 'read', tid: 202 }))).not.toHaveProperty('search')
+    expect(filterForRow(row())).not.toHaveProperty('search')
+  })
 })
