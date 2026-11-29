@@ -1380,6 +1380,9 @@ const jumpToRecord = makeRecordJump({
     const scroll = document.querySelector<HTMLElement>('#table .table-scroll')
     if (scroll) flashTableRow(scroll, i)
   },
+  // A jump that lands after the popup closed, or while a view hides the table
+  // (Run, Libraries), must not page, select or pull the user to the graph.
+  canSelect: () => isSearchPopupOpen() && !hidesTable(currentView),
 })
 wireSearchPopup({
   run: (q, page) => window.anubee.search(tableFilter, q, page, activeRunId),

@@ -15,7 +15,7 @@ const NEAR_BOTTOM_PX = 40
 
 export interface SearchPopupHooks {
   run: (s: Search, page: { limit: number; offset: number }) => Promise<SearchPage> // caller binds tableFilter + run
-  jump: (id: number) => Promise<boolean>                                          // false => miss
+  jump: (id: number) => Promise<boolean | null>                                   // false => miss, null => dropped
   context: () => { filterText: string; total: number; engine: 'syscall' | 'func' }
 }
 export type SearchPopupState = SearchView
@@ -158,7 +158,7 @@ function pick(id: number): void {
   paintActive(false)
   const tok = ++jumpSeq
   hooks!.jump(id).then(ok => {
-    if (!open || tok !== jumpSeq) return
+    if (!open || tok !== jumpSeq || ok === null) return
     miss = !ok
     paintMeta()
   }, () => { /* a failed jump leaves the popup as is */ })

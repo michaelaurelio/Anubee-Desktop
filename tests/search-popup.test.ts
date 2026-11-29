@@ -21,7 +21,7 @@ function deferred<T>() {
 
 type Pg = { limit: number; offset: number }
 let run: ReturnType<typeof vi.fn<(s: Search, p: Pg) => Promise<SearchPage>>>
-let jump: ReturnType<typeof vi.fn<(id: number) => Promise<boolean>>>
+let jump: ReturnType<typeof vi.fn<(id: number) => Promise<boolean | null>>>
 let ctx: { filterText: string; total: number; engine: 'syscall' | 'func' }
 
 const q = <T extends Element = HTMLElement>(s: string) => document.querySelector(s) as T
@@ -208,6 +208,41 @@ describe('search popup', () => {
     j.resolve(false)
     await vi.advanceTimersByTimeAsync(0)
     expect(q('.sp-count').textContent).not.toBe('not in the current table')
+  })
+
+  it('a dropped jump (null) shows no miss', async () => {
+    jump.mockResolvedValue(null)
+    P.openSearchPopup()
+    await typeAndRun('xbin')
+    key('Enter')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(q('.sp-count').textContent).toBe('3 matches')
+  })
+
+  it('a jump in flight when the popup closes does not page or select', async () => {
+    const { makeRecordJump } = await import('../src/renderer/record-jump')
+    const pos = deferred<number>()
+    const goTo = vi.fn(async (_o: number) => {})
+    const select = vi.fn()
+    const real = makeRecordJump({
+      position: () => pos.promise,
+      total: () => 251340,
+      offset: () => 0,
+      pageSize: 500,
+      goTo,
+      rows: () => [],
+      select,
+      canSelect: () => P.isSearchPopupOpen(),
+    })
+    P.wireSearchPopup({ run, jump: real, context: () => ctx })
+    P.openSearchPopup()
+    await typeAndRun('xbin')
+    key('Enter')
+    P.closeSearchPopup()
+    pos.resolve(123456)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(goTo).not.toHaveBeenCalled()
+    expect(select).not.toHaveBeenCalled()
   })
 
   it('drops stale responses', async () => {

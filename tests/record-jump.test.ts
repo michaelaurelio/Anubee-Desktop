@@ -22,6 +22,7 @@ function setup(over: Partial<Omit<JumpDeps, "total">> & { total?: number; startO
     rows: over.rows ?? (() => cur),
     select,
     ...(over.select ? { select: over.select } : {}),
+    ...(over.canSelect ? { canSelect: over.canSelect } : {}),
   }
   return { jump: makeRecordJump(deps), goTo, select: deps.select as ReturnType<typeof vi.fn> }
 }
@@ -159,5 +160,34 @@ describe('makeRecordJump', () => {
     expect(select).toHaveBeenCalledTimes(1)
     expect(select).toHaveBeenCalledWith(expect.objectContaining({ id: 10 }), 9)
     expect(tableRows.some((r) => r.id === 10)).toBe(true)
+  })
+  it('a jump that resolves while canSelect() is false does nothing and reports no miss', async () => {
+    const { jump, goTo, select } = setup({ pos: async () => 123456, canSelect: () => false })
+    expect(await jump(123456)).toBeNull()
+    expect(goTo).not.toHaveBeenCalled()
+    expect(select).not.toHaveBeenCalled()
+  })
+  it('a jump whose canSelect() turns false during goTo does not select', async () => {
+    let allowed = true
+    let finish!: () => void
+    const slow = vi.fn(() => new Promise<void>((r) => { finish = r }))
+    const { jump, select } = setup({ pos: async () => 123456, goTo: slow, canSelect: () => allowed })
+    const p = jump(123456)
+    await Promise.resolve(); await Promise.resolve()
+    expect(slow).toHaveBeenCalledTimes(1)
+    allowed = false
+    finish()
+    expect(await p).toBeNull()
+    expect(select).not.toHaveBeenCalled()
+  })
+  it('a same-page jump whose canSelect() is false does not select', async () => {
+    const { jump, goTo, select } = setup({ canSelect: () => false })
+    expect(await jump(10)).toBeNull()
+    expect(goTo).not.toHaveBeenCalled()
+    expect(select).not.toHaveBeenCalled()
+  })
+  it('a missing record still reports a miss while canSelect() is true', async () => {
+    const { jump } = setup({ pos: async () => 0, canSelect: () => true })
+    expect(await jump(5)).toBe(false)
   })
 })
