@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { TOOLS } from '../src/tools.js'
 
 const COMMANDS = [
-  'graph.runs', 'graph.coverage', 'graph.table', 'graph.count', 'graph.eventById', 'graph.recordChain',
+  'graph.runs', 'graph.coverage', 'graph.table', 'graph.count', 'graph.search', 'graph.position', 'graph.eventById', 'graph.recordChain',
   'graph.nodeEvents', 'graph.nodeEventCount', 'graph.slice', 'graph.stackRollup', 'graph.nodeOffsets',
   'graph.highlightSets', 'graph.diffTable', 'graph.diffSlice', 'rasp.suggest', 'rasp.rules.get', 'tags.load',
   'tags.orphans', 'suggest.dismissed.get', 'nativelib.table', 'backtraces', 'view.get',
@@ -14,18 +14,27 @@ const COMMANDS = [
 ]
 
 describe('search input', () => {
-  const q = TOOLS.find(t => t.name === 'list_events')!
-  const c = TOOLS.find(t => t.name === 'count_events')!
-  it('list_events and count_events forward search', () => {
-    expect(q.mapArgs({ filter: {}, search: { text: 'maps' } })).toMatchObject({ search: { text: 'maps' } })
-    expect(c.mapArgs({ search: { text: 'maps', caseSensitive: true } })).toMatchObject({ search: { text: 'maps', caseSensitive: true } })
+  it('list_events and count_events take no search', () => {
+    for (const n of ['list_events', 'count_events']) expect(TOOLS.find(t => t.name === n)!.inputSchema).not.toHaveProperty('search')
   })
-  it('rejects oversized search text at the tool boundary', () => {
-    for (const t of [q, c]) {
-      const schema = z.object(t.inputSchema)
-      expect(schema.safeParse({ search: { text: 'a'.repeat(1024) } }).success).toBe(true)
-      expect(schema.safeParse({ search: { text: 'a'.repeat(1025) } }).success).toBe(false)
-    }
+  it('search_events forwards search, filter and page; requires search; caps limit and text', () => {
+    const t = TOOLS.find(x => x.name === 'search_events')!
+    expect(t.command).toBe('graph.search')
+    expect(t.mapArgs({ search: { text: 'x', scope: 'args' }, filter: { tid: 1 }, runId: 2 }))
+      .toEqual({ search: { text: 'x', scope: 'args' }, filter: { tid: 1 }, page: { limit: 100, offset: 0 }, runId: 2 })
+    const schema = z.object(t.inputSchema)
+    expect(schema.safeParse({}).success).toBe(false)
+    expect(schema.safeParse({ search: { text: 'a'.repeat(1024) } }).success).toBe(true)
+    expect(schema.safeParse({ search: { text: 'a'.repeat(1025) } }).success).toBe(false)
+    expect(schema.safeParse({ search: { text: 'x' }, limit: 500 }).success).toBe(true)
+    expect(schema.safeParse({ search: { text: 'x' }, limit: 501 }).success).toBe(false)
+    expect(schema.safeParse({ search: { text: 'x', scope: 'bogus' } }).success).toBe(false)
+  })
+  it('table_position maps to graph.position', () => {
+    const t = TOOLS.find(x => x.name === 'table_position')!
+    expect(t.command).toBe('graph.position')
+    expect(t.mapArgs({ id: 7 })).toEqual({ filter: {}, id: 7, runId: undefined })
+    expect(z.object(t.inputSchema).safeParse({ id: 1.5 }).success).toBe(false)
   })
 })
 
@@ -49,12 +58,12 @@ describe('TOOLS', () => {
   })
   it('describes filter and search as distinct inputs', () => {
     // What agents see: the JSON schema the MCP server publishes.
-    const js = z.toJSONSchema(z.object(TOOLS.find(t => t.name === 'list_events')!.inputSchema)) as
+    const js = z.toJSONSchema(z.object(TOOLS.find(t => t.name === 'search_events')!.inputSchema)) as
       { properties: Record<string, { description?: string }> }
     expect(js.properties.filter.description).toMatch(/^Filter\b/)
     expect(js.properties.filter.description).toMatch(/graph/)
     expect(js.properties.search.description).toMatch(/^Search\b/)
-    expect(js.properties.search.description).toMatch(/within the filtered/)
+    expect(js.properties.search.description).toMatch(/popup/)
   })
   it('has the key tool names', () => {
     const names = new Set(TOOLS.map((t) => t.name))

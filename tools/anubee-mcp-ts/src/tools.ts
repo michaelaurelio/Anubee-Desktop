@@ -54,10 +54,13 @@ const pageShape = {
 }
 const page = (i: Record<string, unknown>) => ({ limit: (i.limit as number) ?? 100, offset: (i.offset as number) ?? 0 })
 const search = z
-  .object({ text: z.string().max(1024), caseSensitive: z.boolean().optional() })
+  .object({
+    text: z.string().max(1024),
+    caseSensitive: z.boolean().optional(),
+    scope: z.enum(['all', 'syscall', 'args', 'stack']).optional(),
+  })
   .describe(
-    'Search (the Ctrl+F bar): a temporary literal substring that narrows the table rows further, ' +
-    'within the filtered rows (ANDed with filter). It never affects the graph; graph tools do not take it.',
+    'Search (the Ctrl+F popup): a literal substring looked for inside the filtered rows; scope limits where it must match.',
   )
 const f = (i: Record<string, unknown>) => (i.filter as object | undefined) ?? {}
 
@@ -70,14 +73,33 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'list_events', command: 'graph.table',
-    description: 'Page through syscall/function events (the table rows): the filter narrows them, and an optional search narrows them further within the filtered rows.',
-    inputSchema: { filter: filter.optional(), search: search.optional(), ...pageShape, runId },
-    mapArgs: (i) => ({ filter: f(i), search: i.search, page: page(i), runId: i.runId }),
+    description: 'Page through syscall/function events; mirrors the main table: events matching the filter.',
+    inputSchema: { filter: filter.optional(), ...pageShape, runId },
+    mapArgs: (i) => ({ filter: f(i), page: page(i), runId: i.runId }),
   },
   {
     name: 'count_events', command: 'graph.count',
-    description: 'Count syscall/function events (table rows) matching the filter, and the search when given.',
-    inputSchema: { filter: filter.optional(), search: search.optional(), runId }, mapArgs: (i) => ({ filter: f(i), search: i.search, runId: i.runId }),
+    description: 'Count events; mirrors the main table: events matching the filter.',
+    inputSchema: { filter: filter.optional(), runId }, mapArgs: (i) => ({ filter: f(i), runId: i.runId }),
+  },
+  {
+    name: 'search_events', command: 'graph.search',
+    description:
+      'Mirrors the Ctrl+F search popup: records inside the filtered rows that match the search, with the matching text (snippet) ' +
+      'and where it matched. Never changes the table or the graph. Returns { total, rows }.',
+    inputSchema: {
+      search, filter: filter.optional(),
+      limit: z.number().int().min(1).max(500).optional().describe('Page size (default 100, max 500).'),
+      offset: z.number().int().nonnegative().optional().describe('Row offset (default 0).'),
+      runId,
+    },
+    mapArgs: (i) => ({ search: i.search, filter: f(i), page: page(i), runId: i.runId }),
+  },
+  {
+    name: 'table_position', command: 'graph.position',
+    description: '1-based position of a record in the filtered table (0 if absent); page = floor((position - 1) / 500).',
+    inputSchema: { id: z.number().int(), filter: filter.optional(), runId },
+    mapArgs: (i) => ({ filter: f(i), id: i.id, runId: i.runId }),
   },
   {
     name: 'get_event', command: 'graph.eventById', description: 'Fetch one event by id.',
@@ -162,11 +184,11 @@ export const TOOLS: ToolDef[] = [
     name: 'get_view', command: 'view.get',
     description:
       'What the user is looking at in Anubee Desktop right now: active run (activeRunId, activeRunFile), engine, open tab, ' +
-      'compare run and diff mode, the filter the table currently shows (filter), the table search (search; null when none), the omni bar text as typed (filterText; may ' +
+      'compare run and diff mode, the filter the table currently shows (filter), the search popup state (search: text, caseSensitive, scope, open, activeId; null when blank), the omni bar text as typed (filterText; may ' +
       'include edits not yet applied with Enter), the filter the on-screen graph was ' +
       'drawn with (graphFilter; can differ from filter because the graph redraws only on row selection), the selected record ' +
-      'id and graph node, and the table page. To reproduce the table, pass filter and search (when non-null) with runId: activeRunId to list_events or count_events. ' +
-      "The filter narrows both table and graph; the search narrows only the table, and only while the user's search bar is open. " +
+      'id and graph node, and the table page. To reproduce the table, pass filter with runId: activeRunId to list_events or count_events; to reproduce the popup, pass filter and search to search_events. ' +
+      "The filter narrows both table and graph; the search never affects the table or the graph. " +
       "graphFilter never includes the search. Use get_event for a record's contents.",
     inputSchema: {}, mapArgs: () => undefined,
   },

@@ -36,16 +36,18 @@ active run) and an optional `filter` object.
 
 **Filter vs search.** A `filter` (the app's funnel bar) narrows the events
 that both the table and the graph are built from. A `search` (the app's
-Ctrl+F bar) is a temporary literal substring that narrows only the table
-rows, within the filtered rows. Only `list_events` and `count_events` take a
-`search`; graph tools never do.
+Ctrl+F popup) is a literal substring looked for inside the filtered rows; it
+never changes the table or the graph. Only `search_events` takes a `search`;
+`list_events`, `count_events` and the graph tools never do.
 
 ### Reads
 
 - `list_runs` - list loaded runs with event counts
 - `coverage` - coverage summary for a run
-- `list_events` - page through syscall/function events (table rows) matching a filter, optionally narrowed further by a search
-- `count_events` - count events matching a filter, and a search when given
+- `list_events` - page through syscall/function events (the main table rows) matching a filter
+- `count_events` - count events matching a filter
+- `search_events` - records inside the filtered rows matching a search (the Ctrl+F popup), with snippet and where matched
+- `table_position` - 1-based position of a record in the filtered table (0 if absent)
 - `get_event` - fetch one event by id
 - `record_chain` - fetch the record chain around an event id
 - `node_events` - page through the events behind a graph node
