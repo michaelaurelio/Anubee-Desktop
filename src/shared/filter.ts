@@ -127,12 +127,24 @@ export function filterToSql(f: Filter): { where: string; params: unknown[] } {
 }
 
 /** Table search (Ctrl+F): a literal substring match, separate from the funnel Filter. */
-export interface Search { text: string; caseSensitive?: boolean }
+export type SearchScope = 'all' | 'syscall' | 'args' | 'stack'
+export interface Search { text: string; caseSensitive?: boolean; scope?: SearchScope }
 
 /** Escape LIKE metacharacters so the text is matched literally (pair with ESCAPE '\\'). */
 export function escapeLike(s: string): string {
   return s.replace(/[\\%_]/g, (c) => '\\' + c)
 }
+
+/** The seven string expressions the args scope searches, in placeholder order. */
+const ARG_FIELDS = [
+  "coalesce(array_to_string(args, ' '), '')",
+  "coalesce(array_to_string(map_values(string_args), ' '), '')",
+  "coalesce(array_to_string(map_values(fd_args), ' '), '')",
+  "coalesce(array_to_string(map_values(decoded_args), ' '), '')",
+  "coalesce(array_to_string(map_values(sock_args), ' '), '')",
+  "coalesce(array_to_string(map_values(out_args), ' '), '')",
+  "coalesce(sock_addr, '')",
+]
 
 /**
  * Shared field list for text matching. Placeholder order: syscall (1), stack (2:
@@ -146,14 +158,7 @@ function matchParts(op: 'ILIKE' | 'LIKE', esc: string): { syscall: string; stack
     stack:
       `len(list_filter(coalesce(java_stack, []), x -> x ${o})) > 0 ` +
       `OR len(list_filter(list_transform(backtrace, b -> b.symbol), s -> s ${o})) > 0`,
-    args:
-      `coalesce(array_to_string(args, ' '), '') ${o} ` +
-      `OR coalesce(array_to_string(map_values(string_args), ' '), '') ${o} ` +
-      `OR coalesce(array_to_string(map_values(fd_args), ' '), '') ${o} ` +
-      `OR coalesce(array_to_string(map_values(decoded_args), ' '), '') ${o} ` +
-      `OR coalesce(array_to_string(map_values(sock_args), ' '), '') ${o} ` +
-      `OR coalesce(array_to_string(map_values(out_args), ' '), '') ${o} ` +
-      `OR coalesce(sock_addr, '') ${o}`,
+    args: ARG_FIELDS.map((f) => `${f} ${o}`).join(' OR '),
     fn: `coalesce(module || '!' || symbol, '') ${o}`,
   }
 }
@@ -163,24 +168,70 @@ export const MAX_SEARCH_LEN = 1024
 
 const SEARCH_ESCAPE = " ESCAPE '\\'"
 
+const SCOPES: readonly SearchScope[] = ['all', 'syscall', 'args', 'stack']
+
 /** Normalised search, or null for no search (malformed input counts as none). */
-function normalizeSearch(s: unknown): { like: string; op: 'ILIKE' | 'LIKE' } | null {
+function normalizeSearch(s: unknown): { like: string; op: 'ILIKE' | 'LIKE'; scope: SearchScope } | null {
   if (!s || typeof s !== 'object') return null
-  const { text, caseSensitive } = s as { text?: unknown; caseSensitive?: unknown }
+  const { text, caseSensitive, scope } = s as { text?: unknown; caseSensitive?: unknown; scope?: unknown }
   if (typeof text !== 'string') return null
   const trimmed = text.trim().slice(0, MAX_SEARCH_LEN)
   if (!trimmed) return null
-  return { like: `%${escapeLike(trimmed)}%`, op: caseSensitive === true ? 'LIKE' : 'ILIKE' }
+  return {
+    like: `%${escapeLike(trimmed)}%`,
+    op: caseSensitive === true ? 'LIKE' : 'ILIKE',
+    scope: SCOPES.includes(scope as SearchScope) ? (scope as SearchScope) : 'all',
+  }
 }
 
 export function searchToSql(s?: Search): { where: string; params: unknown[] } {
   const n = normalizeSearch(s)
   if (!n) return { where: 'TRUE', params: [] }
   const m = matchParts(n.op, SEARCH_ESCAPE)
+  const [parts, count] =
+    n.scope === 'syscall' ? [[m.syscall, m.fn], 2]
+    : n.scope === 'args' ? [[m.args], 7]
+    : n.scope === 'stack' ? [[m.stack], 2]
+    : [[m.syscall, m.stack, m.args, m.fn], 11]
   return {
-    where: `(${m.syscall} OR ${m.stack} OR ${m.args} OR ${m.fn})`,
-    params: Array(11).fill(n.like),
+    where: `(${(parts as string[]).join(' OR ')})`,
+    params: Array(count as number).fill(n.like),
   }
+}
+
+/**
+ * Per-row match descriptor: which part matched first (syscall, fn, args, stack) and a
+ * snippet of it capped at 512 chars. Null when there is no search. Placeholders are
+ * all the same bound LIKE text, so params is just that text repeated per `?`.
+ */
+export function searchMatchSql(s?: Search): { select: string; params: unknown[] } | null {
+  const n = normalizeSearch(s)
+  if (!n) return null
+  const o = `${n.op} ?${SEARCH_ESCAPE}`
+  const m = matchParts(n.op, SEARCH_ESCAPE)
+  const stackSnippet =
+    `coalesce(list_filter(coalesce(java_stack, []), x -> x ${o})[1], ` +
+    `list_filter(list_transform(backtrace, b -> b.symbol), s -> s ${o})[1])`
+  const sc = n.scope
+  const where: string[] = []
+  const snip: string[] = []
+  if (sc === 'all' || sc === 'syscall') {
+    where.push(`WHEN ${m.syscall} THEN 'syscall'`)
+    snip.push(`WHEN ${m.syscall} THEN left(syscall, 512)`)
+    where.push(`WHEN ${m.fn} THEN 'fn'`)
+    snip.push(`WHEN ${m.fn} THEN left(module || '!' || symbol, 512)`)
+  }
+  if (sc === 'all' || sc === 'args') {
+    where.push(`WHEN (${m.args}) THEN 'args'`)
+    for (const f of ARG_FIELDS) snip.push(`WHEN ${f} ${o} THEN left(${f}, 512)`)
+  }
+  if (sc === 'all' || sc === 'stack') {
+    where.push(`WHEN (${m.stack}) THEN 'stack'`)
+    snip.push(`WHEN (${m.stack}) THEN left(${stackSnippet}, 512)`)
+  }
+  const select = `CASE ${where.join(' ')} END AS hitWhere, CASE ${snip.join(' ')} END AS snippet`
+  const count = (select.match(/\?/g) ?? []).length
+  return { select, params: Array(count).fill(n.like) }
 }
 
 /** Per-row hit flags (stack match, args match) for a search; null when there is no search. */

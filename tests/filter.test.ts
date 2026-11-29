@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { filterToSql, MAX_SEARCH_LEN, searchToSql, searchHitSql, escapeLike } from '@shared/filter'
+import { filterToSql, MAX_SEARCH_LEN, searchToSql, searchHitSql, searchMatchSql, escapeLike } from '@shared/filter'
 import type { Filter } from '@shared/filter'
 
 // Pinned output of filterToSql({ text }); the search refactor must not change it.
@@ -179,5 +179,38 @@ describe('searchToSql', () => {
     const w = searchToSql({ text: 'x' }).where
     expect(w.split('?').length - 1).toBe(11)
     expect(w.split("ESCAPE '\\'").length - 1).toBe(11)
+  })
+})
+
+describe('search scope', () => {
+  const q = (w: string) => (w.match(/\?/g) ?? []).length
+  it('all scope keeps 11 params; each scope ORs only its parts', () => {
+    expect(searchToSql({ text: 'x' }).params).toHaveLength(11)
+    expect(searchToSql({ text: 'x', scope: 'all' }).params).toHaveLength(11)
+    expect(searchToSql({ text: 'x', scope: 'syscall' }).params).toHaveLength(2)
+    expect(searchToSql({ text: 'x', scope: 'args' }).params).toHaveLength(7)
+    expect(searchToSql({ text: 'x', scope: 'stack' }).params).toHaveLength(2)
+    for (const scope of ['all', 'syscall', 'args', 'stack'] as const) {
+      const r = searchToSql({ text: 'x', scope })
+      expect(q(r.where)).toBe(r.params.length)
+    }
+    expect(searchToSql({ text: 'x', scope: 'args' }).where).not.toMatch(/syscall|java_stack|backtrace|symbol/)
+  })
+  it('an unknown scope means all', () => {
+    expect(searchToSql({ text: 'x', scope: 'bogus' as never }).params).toHaveLength(11)
+  })
+  it('searchMatchSql is null without a search; placeholders match params in every scope', () => {
+    expect(searchMatchSql(undefined)).toBeNull()
+    expect(searchMatchSql({ text: '  ' })).toBeNull()
+    for (const scope of ['all', 'syscall', 'args', 'stack'] as const) {
+      const m = searchMatchSql({ text: 'a%b', scope })!
+      expect(q(m.select)).toBe(m.params.length)
+      expect(m.params.every((p) => p === '%a\\%b%')).toBe(true)
+      expect(m.select).toMatch(/AS hitWhere/)
+      expect(m.select).toMatch(/AS snippet/)
+    }
+  })
+  it('searchMatchSql caps the snippet at 512 characters', () => {
+    expect(searchMatchSql({ text: 'x' })!.select).toMatch(/512/)
   })
 })
