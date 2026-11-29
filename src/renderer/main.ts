@@ -304,7 +304,13 @@ async function refreshTable(filter: Filter = currentFilter(), search: Search | u
   if (scroll) { applyWidths(scroll, currentLayout.widths); wireColGrips(scroll) }
   if (selectedRowId !== undefined) highlightTableRow(selectedRowId) // survive paging/filter/column re-render
   renderPager(tableOffset, rows.length, total, TABLE_PAGE, ofTotal)
-  if (search) setTableSearchCount(total)
+  setTableSearchCount(search ? total : undefined) // no search: clear a stale count
+}
+
+// Pager moves: keep the rendered filter, but use the search as currently applied
+// (not the last rendered one) so a superseded or cleared search is never repainted.
+function pageTable(): Promise<void> {
+  return refreshTable(tableFilter, activeSearch())
 }
 
 // Wire drag-resize + double-click-to-autofit on each column's grip. Window-level
@@ -1293,19 +1299,19 @@ document.getElementById('mcp-btn')?.addEventListener('click', () => {
 })
 document.getElementById('pager-prev')?.addEventListener('click', () => {
   tableOffset = Math.max(0, tableOffset - TABLE_PAGE)
-  void refreshTable(tableFilter, tableSearch)
+  void pageTable()
 })
 document.getElementById('pager-next')?.addEventListener('click', () => {
   tableOffset += TABLE_PAGE
-  void refreshTable(tableFilter, tableSearch)
+  void pageTable()
 })
 document.getElementById('pager-first')?.addEventListener('click', () => {
   tableOffset = 0
-  void refreshTable(tableFilter, tableSearch)
+  void pageTable()
 })
 document.getElementById('pager-last')?.addEventListener('click', () => {
   tableOffset = lastPageOffset(tableTotal, TABLE_PAGE)
-  void refreshTable(tableFilter, tableSearch)
+  void pageTable()
 })
 // Jump the table to the page holding row n and flash it. Only the page window
 // moves: the filter, the drawn graph and the selected row are left alone.
@@ -1313,7 +1319,7 @@ async function jumpToPosition(n: number): Promise<void> {
   const pos = clampPosition(n, tableTotal)
   if (pos === 0) return
   tableOffset = pageOffsetFor(n, tableTotal, TABLE_PAGE)
-  await refreshTable(tableFilter, tableSearch)
+  await pageTable()
   const scroll = document.querySelector<HTMLElement>('#table .table-scroll')
   if (scroll) flashTableRow(scroll, pos - 1 - tableOffset)
 }

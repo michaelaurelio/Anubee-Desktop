@@ -196,5 +196,7 @@ describe('table search', () => {
   it('setTableSearchCount writes "N rows"', () => {
     setTableSearchCount(37)
     expect($('tsearch-count').textContent).toBe('37 rows')
+    setTableSearchCount(undefined)
+    expect($('tsearch-count').textContent).toBe('')
   })
 })

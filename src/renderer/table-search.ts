@@ -90,9 +90,9 @@ function resetState(): void {
   renderChip()
 }
 
-export function setTableSearchCount(n: number): void {
+export function setTableSearchCount(n: number | undefined): void {
   const count = el('tsearch-count')
-  if (count) count.textContent = n + ' rows'
+  if (count) count.textContent = n === undefined ? '' : n + ' rows'
 }
 
 export function wireTableSearch(h: TableSearchHooks): void {
