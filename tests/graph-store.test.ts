@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -84,11 +84,22 @@ describe('GraphStore.ingest funcs', () => {
 })
 
 describe('GraphStore.table', () => {
-  it('caps the page size and tolerates non-finite paging', async () => {
+  it('keeps every page window finite and capped', async () => {
     store = new GraphStore()
     await store.ingest(fixture())
-    expect(await store.table({}, { limit: 100000, offset: 0 })).toEqual(await store.table({}, { limit: 500, offset: 0 }))
-    await expect(store.table({}, { limit: NaN, offset: NaN })).resolves.toBeDefined()
+    const spy = vi.spyOn(store as any, 'rows')
+    await store.table({}, { limit: 100000, offset: 0 })
+    await store.search({}, { text: 'check_su' }, { limit: 100000, offset: 0 })
+    await store.nodeEvents('sys:openat', {}, 100000)
+    const sqls = spy.mock.calls.map(c => String(c[0])).filter(q => q.includes('LIMIT'))
+    expect(sqls.length).toBe(3)
+    for (const q of sqls) expect(q).toMatch(/LIMIT 500 OFFSET 0/)
+    spy.mockRestore()
+    for (const bad of [NaN, Infinity, -Infinity]) {
+      await expect(store.table({}, { limit: bad, offset: bad })).resolves.toBeDefined()
+      await expect(store.search({}, { text: 'check_su' }, { limit: bad, offset: bad })).resolves.toBeDefined()
+      await expect(store.nodeEvents('sys:openat', {}, bad, undefined, bad)).resolves.toBeDefined()
+    }
   })
   it('returns rows with derived hasJava / topJava / topNative', async () => {
     store = new GraphStore()

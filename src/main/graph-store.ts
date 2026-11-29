@@ -165,6 +165,22 @@ export interface RunInfo {
   kinds: ('syscall' | 'funcs')[]
 }
 
+// Page window that is always a finite integer and capped, safe to interpolate
+// into SQL: a non-finite limit takes `fallback`, a non-finite offset takes 0.
+const MAX_PAGE = 500
+function clampPage(
+  page: { limit?: unknown; offset?: unknown } | undefined,
+  floor: number,
+  fallback: number,
+): { limit: number; offset: number } {
+  const lim = Math.trunc(Number(page?.limit))
+  const off = Math.trunc(Number(page?.offset))
+  return {
+    limit: Number.isFinite(lim) ? Math.min(MAX_PAGE, Math.max(floor, lim)) : fallback,
+    offset: Number.isFinite(off) ? Math.max(0, off) : 0,
+  }
+}
+
 export class GraphStore {
   constructor(private opts: { suggestPage?: number } = {}) {}
 
@@ -334,8 +350,7 @@ export class GraphStore {
     runId?: number,
   ): Promise<TableRow[]> {
     const rid = this.resolveRun(runId)
-    const limit = Math.min(500, Math.max(0, Math.trunc(page.limit) || 0))
-    const offset = Math.max(0, Math.trunc(page.offset) || 0)
+    const { limit, offset } = clampPage(page, 0, 0)
     const { where, params } = filterToSql(filter)
     if (this.engineOf(rid) === 'funcs') {
       // Calls are filtered in a CTE (single ev scope, so the shared filter's
@@ -402,8 +417,7 @@ export class GraphStore {
     const rid = this.resolveRun(runId)
     const match = searchMatchSql(search)
     if (!match) return { total: 0, rows: [] }
-    const limit = Math.min(500, Math.max(1, Math.trunc(Number(page?.limit)) || 1))
-    const offset = Math.max(0, Math.trunc(Number(page?.offset)) || 0)
+    const { limit, offset } = clampPage(page, 1, 1)
     const { where, params } = filterToSql(filter)
     const { where: sWhere, params: sParams } = searchToSql(search)
     const funcs = this.engineOf(rid) === 'funcs'
@@ -636,8 +650,7 @@ export class GraphStore {
   ): Promise<(SyscallEvent | FuncEvent)[]> {
     const rid = this.resolveRun(runId)
     const { where, params } = filterToSql(filter)
-    const lim = Math.max(0, Math.trunc(limit))
-    const off = Math.max(0, Math.trunc(offset))
+    const { limit: lim, offset: off } = clampPage({ limit, offset }, 0, 500)
     if (this.engineOf(rid) === 'funcs') {
       const fnScoped = `run_id = ${rid} AND type = 'call' AND span IS NULL AND (${where})`
       const cte =
