@@ -1,7 +1,9 @@
 import { MAX_SEARCH_LEN, type Search } from '@shared/filter'
 
-// Owns the Ctrl+F bar floating over the record table and the header chip. The
-// applied search lives here; main.ts supplies hooks (apply / canOpen / onOpen).
+// Owns the Ctrl+F bar floating over the record table. A search is temporary: it
+// narrows the (already filtered) rows only while the bar is open, and closing the
+// bar (Esc or x) clears it. Reopening restores the last text and re-applies it.
+// main.ts supplies hooks (apply / canOpen / onOpen).
 export const SEARCH_DEBOUNCE_MS = 250
 
 export interface TableSearchHooks {
@@ -29,29 +31,14 @@ function typed(): Search | undefined {
   return text ? { text, caseSensitive } : undefined
 }
 
-function renderChip(): void {
-  const chip = el('tsearch-chip')
-  const text = el('tsearch-chip-text')
-  if (text) text.textContent = search ? search.text : ''
-  chip?.classList.toggle('hidden', !search)
-}
-
 function applyNow(): void {
   cancelPending()
   search = typed()
-  renderChip()
   hooks?.apply(search ? { ...search } : undefined)
 }
 
 export function activeSearch(): Search | undefined {
   return search ? { ...search } : undefined
-}
-
-// Hides the bar and keeps the search. Text typed within the pause is applied
-// first, so closing never drops input.
-export function hideTableSearch(): void {
-  if (timer !== null) applyNow()
-  el('tsearch')?.classList.add('hidden')
 }
 
 export function openTableSearch(): void {
@@ -60,15 +47,22 @@ export function openTableSearch(): void {
   const input = el<HTMLInputElement>('tsearch-input')
   if (!bar || !input) return
   hooks.onOpen()
+  const reopening = bar.classList.contains('hidden')
   bar.classList.remove('hidden')
-  if (search) input.value = search.text
   input.focus()
   input.select()
+  if (reopening && input.value.trim()) applyNow() // the bar shows text only while it is applied
 }
 
-// Drop the search and hide the bar, telling the hook.
-export function clearTableSearch(): void {
-  resetState()
+// Close the bar and drop the search; the typed text stays for the next open.
+// Telling the hook only when a search was applied spares a needless refresh.
+export function closeTableSearch(): void {
+  cancelPending()
+  el('tsearch')?.classList.add('hidden')
+  const count = el('tsearch-count')
+  if (count) count.textContent = ''
+  if (!search) return
+  search = undefined
   hooks?.apply(undefined)
 }
 
@@ -87,7 +81,6 @@ function resetState(): void {
   const count = el('tsearch-count')
   if (count) count.textContent = ''
   el('tsearch')?.classList.add('hidden')
-  renderChip()
 }
 
 export function setTableSearchCount(n: number | undefined): void {
@@ -113,7 +106,7 @@ export function wireTableSearch(h: TableSearchHooks): void {
     } else if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
-      hideTableSearch()
+      closeTableSearch()
     }
   }, { signal })
   el('tsearch-case')?.addEventListener('click', () => {
@@ -121,7 +114,5 @@ export function wireTableSearch(h: TableSearchHooks): void {
     el('tsearch-case')?.setAttribute('aria-pressed', String(caseSensitive))
     applyNow()
   }, { signal })
-  el('tsearch-close')?.addEventListener('click', clearTableSearch, { signal })
-  el('tsearch-chip-x')?.addEventListener('click', clearTableSearch, { signal })
-  el('tsearch-chip-text')?.addEventListener('click', openTableSearch, { signal })
+  el('tsearch-close')?.addEventListener('click', closeTableSearch, { signal })
 }

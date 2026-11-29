@@ -40,14 +40,12 @@ const cur = (cy: Core): string[] => cy.nodes('.find-cur').map(n => n.id())
 
 let cy: Core
 let focus: Mock<(n: NodeSingular) => void>
-let onOpen: Mock<() => void>
 
 function setup(canOpen = () => true, elements: any[] = trio()): void {
   document.body.innerHTML = MARKUP
   cy = make(elements)
   focus = vi.fn<(n: NodeSingular) => void>()
-  onOpen = vi.fn<() => void>()
-  wireGraphFind(cy, { canOpen, onOpen, focus })
+  wireGraphFind(cy, { canOpen, focus })
 }
 
 describe('graph find bar', () => {
@@ -136,12 +134,10 @@ describe('graph find bar', () => {
     setup(() => false)
     openGraphFind()
     expect(hidden()).toBe(true)
-    expect(onOpen).not.toHaveBeenCalled()
   })
 
-  it('calls onOpen when it opens', () => {
+  it('opens when canOpen is true', () => {
     openGraphFind()
-    expect(onOpen).toHaveBeenCalledTimes(1)
     expect(hidden()).toBe(false)
   })
 
@@ -163,7 +159,7 @@ describe('graph find bar', () => {
   })
 
   it('wiring twice yields one step per Enter', () => {
-    wireGraphFind(cy, { canOpen: () => true, onOpen, focus })
+    wireGraphFind(cy, { canOpen: () => true, focus })
     openGraphFind()
     type('libc')
     key('Enter')

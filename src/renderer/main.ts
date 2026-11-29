@@ -31,7 +31,7 @@ import { buildFlame } from '@shared/flame-shape'
 import { GRAPH_SLICE_CAP, FLAME_CHAIN_CAP, FLAME_NODE_CAP } from '@shared/caps'
 import type { GraphSlice } from '@shared/graph-shape'
 import type { Filter, Search } from '@shared/filter'
-import { wireTableSearch, activeSearch, hideTableSearch, openTableSearch, resetTableSearch, setTableSearchCount } from './table-search'
+import { wireTableSearch, activeSearch, openTableSearch, resetTableSearch, setTableSearchCount } from './table-search'
 import { wireFindKeys } from './find-keys'
 import { wireGraphFind, openGraphFind, closeGraphFind, refreshGraphFind } from './graph-find'
 import {
@@ -1335,14 +1335,14 @@ async function jumpToPosition(n: number): Promise<void> {
 wireTableSearch({
   apply: () => { tableOffset = 0; void refreshTable() },
   canOpen: () => activeRunId !== undefined && currentView !== 'libs',
+  // The two bars live in different panels and stay independent: closing the
+  // table search clears it, so graph find must not close it (nor vice versa).
   onOpen: () => {
-    closeGraphFind()
     if (document.getElementById('table')?.classList.contains('collapsed')) document.getElementById('tab-left')?.click()
   },
 })
 wireGraphFind(cy, {
   canOpen: () => currentView === 'graph' && cy.nodes().length > 0,
-  onOpen: () => hideTableSearch(),
 })
 wireFindKeys({ onFind: openTableSearch, onGraphFind: openGraphFind, blocked: () => isModalOpen() || activeRunId === undefined })
 wireFilterControls(() => { tableOffset = 0; void refreshTable(); refreshMiddle() })

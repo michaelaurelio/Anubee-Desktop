@@ -6,9 +6,7 @@ import {
 } from '../src/renderer/table-search'
 
 const MARKUP =
-  '<div id="table"><div class="panel-head">' +
-  '<span id="tsearch-chip" class="hidden"><span id="tsearch-chip-text"></span><button id="tsearch-chip-x"></button></span>' +
-  '<button id="cols-btn"></button></div>' +
+  '<div id="table"><div class="panel-head"><button id="cols-btn"></button></div>' +
   '<div id="tsearch" class="hidden"><input id="tsearch-input" type="text" maxlength="1024" />' +
   '<span id="tsearch-count"></span><button id="tsearch-case" aria-pressed="false"></button>' +
   '<button id="tsearch-close"></button></div></div>'
@@ -60,7 +58,6 @@ describe('table search', () => {
     expect(apply).toHaveBeenCalledTimes(1)
     expect(apply).toHaveBeenLastCalledWith({ text: 'maps', caseSensitive: false })
     expect(activeSearch()).toEqual({ text: 'maps', caseSensitive: false })
-    expect(hidden('tsearch-chip')).toBe(false)
   })
 
   it('a new keystroke restarts the pause', () => {
@@ -84,15 +81,13 @@ describe('table search', () => {
     expect(apply).toHaveBeenCalledTimes(1)
   })
 
-  it('blank or whitespace input applies no search and hides the chip', () => {
+  it('blank or whitespace input applies no search', () => {
     openTableSearch()
     type($('tsearch-input'), 'maps')
     settle()
-    expect(hidden('tsearch-chip')).toBe(false)
     type($('tsearch-input'), '   ')
     settle()
     expect(apply).toHaveBeenLastCalledWith(undefined)
-    expect(hidden('tsearch-chip')).toBe(true)
     expect(activeSearch()).toBeUndefined()
   })
 
@@ -105,7 +100,7 @@ describe('table search', () => {
     expect(apply).toHaveBeenLastCalledWith({ text: 'maps', caseSensitive: true })
   })
 
-  it('Esc hides the bar but keeps the search and the chip, and stops propagation', () => {
+  it('Esc closes the bar, clears the search and stops propagation', () => {
     openTableSearch()
     type($('tsearch-input'), 'maps')
     settle()
@@ -116,22 +111,19 @@ describe('table search', () => {
     expect(seen).not.toHaveBeenCalled()
     expect(e.defaultPrevented).toBe(true)
     expect(hidden('tsearch')).toBe(true)
-    expect(hidden('tsearch-chip')).toBe(false)
-    expect($('tsearch-chip-text').textContent).toBe('maps')
-    expect(apply).toHaveBeenCalledTimes(1)
+    expect(apply).toHaveBeenCalledTimes(2)
+    expect(apply).toHaveBeenLastCalledWith(undefined)
+    expect(activeSearch()).toBeUndefined()
   })
 
-  it('Esc flushes a pending pause, then hides the bar and keeps the chip', () => {
+  it('Esc with nothing applied yet drops the pending pause and applies nothing', () => {
     openTableSearch()
     type($('tsearch-input'), 'maps')
     key($('tsearch-input'), 'Escape')
-    expect(apply).toHaveBeenCalledTimes(1)
-    expect(apply).toHaveBeenLastCalledWith({ text: 'maps', caseSensitive: false })
-    expect(hidden('tsearch')).toBe(true)
-    expect(hidden('tsearch-chip')).toBe(false)
-    expect($('tsearch-chip-text').textContent).toBe('maps')
     vi.advanceTimersByTime(500)
-    expect(apply).toHaveBeenCalledTimes(1)
+    expect(apply).not.toHaveBeenCalled()
+    expect(hidden('tsearch')).toBe(true)
+    expect(activeSearch()).toBeUndefined()
   })
 
   it('wiring twice on the same DOM applies once per Enter', () => {
@@ -142,35 +134,42 @@ describe('table search', () => {
     expect(apply).toHaveBeenCalledTimes(1)
   })
 
-  it('clicking the chip text reopens the bar with the query', () => {
+  it('reopening after Esc restores the last text, selected, and re-applies it', () => {
     openTableSearch()
     type($('tsearch-input'), 'maps')
     settle()
+    $('tsearch-case').click()
     key($('tsearch-input'), 'Escape')
-    $('tsearch-chip-text').click()
+    apply.mockClear()
+    openTableSearch()
+    const input = $<HTMLInputElement>('tsearch-input')
     expect(hidden('tsearch')).toBe(false)
-    expect($<HTMLInputElement>('tsearch-input').value).toBe('maps')
+    expect(input.value).toBe('maps')
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 4])
+    expect(apply).toHaveBeenCalledTimes(1)
+    expect(apply).toHaveBeenLastCalledWith({ text: 'maps', caseSensitive: true })
+    expect(activeSearch()).toEqual({ text: 'maps', caseSensitive: true })
   })
 
-  it('chip x clears the search', () => {
+  it('reopening while already open does not re-apply', () => {
     openTableSearch()
     type($('tsearch-input'), 'maps')
     settle()
-    $('tsearch-chip-x').click()
-    expect(apply).toHaveBeenLastCalledWith(undefined)
-    expect(hidden('tsearch-chip')).toBe(true)
-    expect(hidden('tsearch')).toBe(true)
-    expect(activeSearch()).toBeUndefined()
+    openTableSearch()
+    expect(apply).toHaveBeenCalledTimes(1)
   })
 
   it('bar x clears the search and cancels a pending pause', () => {
     openTableSearch()
     type($('tsearch-input'), 'maps')
+    settle()
+    type($('tsearch-input'), 'mapsx')
     $('tsearch-close').click()
     vi.advanceTimersByTime(500)
-    expect(apply).toHaveBeenCalledTimes(1)
+    expect(apply).toHaveBeenCalledTimes(2)
     expect(apply).toHaveBeenLastCalledWith(undefined)
-    expect(hidden('tsearch-chip')).toBe(true)
+    expect(hidden('tsearch')).toBe(true)
+    expect(activeSearch()).toBeUndefined()
   })
 
   it('resetTableSearch clears without applying', () => {
@@ -181,16 +180,11 @@ describe('table search', () => {
     resetTableSearch()
     expect(apply).not.toHaveBeenCalled()
     expect($<HTMLInputElement>('tsearch-input').value).toBe('')
-    expect(hidden('tsearch-chip')).toBe(true)
+    expect(hidden('tsearch')).toBe(true)
     expect(activeSearch()).toBeUndefined()
-  })
-
-  it('writes the query as text, never as markup', () => {
-    openTableSearch()
-    type($('tsearch-input'), '<img src=x onerror=alert(1)>')
-    settle()
-    expect($('tsearch-chip-text').querySelector('img')).toBeNull()
-    expect($('tsearch-chip-text').textContent).toBe('<img src=x onerror=alert(1)>')
+    openTableSearch() // a new run starts blank: nothing to restore
+    expect($<HTMLInputElement>('tsearch-input').value).toBe('')
+    expect(apply).not.toHaveBeenCalled()
   })
 
   it('setTableSearchCount writes "N rows"', () => {

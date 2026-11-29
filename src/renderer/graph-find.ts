@@ -41,7 +41,6 @@ export function stepIndex(i: number, n: number, dir: 1 | -1): number {
 
 export interface GraphFindHooks {
   canOpen: () => boolean
-  onOpen: () => void
   focus?: (node: NodeSingular) => void
 }
 
@@ -97,7 +96,6 @@ export function openGraphFind(): void {
   if (!input) return
   if (!open) {
     if (!hooks.canOpen()) return
-    hooks.onOpen()
     open = true
     el('gfind')?.classList.remove('hidden')
     rematch()
