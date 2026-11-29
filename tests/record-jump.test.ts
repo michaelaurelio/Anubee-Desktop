@@ -96,4 +96,32 @@ describe('makeRecordJump', () => {
     expect(await b.jump(123456)).toBe(false)
     expect(b.select).not.toHaveBeenCalled()
   })
+  it('two rapid picks on another page end with the second selected (offset moves before render)', async () => {
+    const total = 251340
+    let requested = 0
+    let rendered = 0
+    let cur = rowsFrom(1, PAGE)
+    const select = vi.fn()
+    const jump = makeRecordJump({
+      position: async (id) => id,
+      total: () => total,
+      offset: () => rendered,
+      pageSize: PAGE,
+      goTo: async (o) => {
+        requested = o // like main.ts: the offset moves at once...
+        await new Promise((r) => setTimeout(r, 5))
+        rendered = requested // ...but the page renders later
+        cur = rowsFrom(o + 1, PAGE)
+      },
+      rows: () => cur,
+      select,
+    })
+    const p1 = jump(123456)
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
+    const p2 = jump(123460)
+    expect(await p2).toBe(true)
+    expect(await p1).toBe(false)
+    expect(select).toHaveBeenCalledTimes(1)
+    expect(select).toHaveBeenCalledWith(expect.objectContaining({ id: 123460 }), 459)
+  })
 })

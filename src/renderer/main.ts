@@ -248,6 +248,7 @@ let coverageChip = ''
 const TABLE_PAGE = 500
 
 let tableOffset = 0
+let renderedOffset = 0 // offset of the page actually drawn (tableOffset moves before the render lands)
 let tableTotal = 0 // row count of the table's current filter, for last-page / jump math
 let selectedRowId: number | undefined // the row whose detail is open, so re-renders can re-highlight it
 
@@ -296,8 +297,9 @@ async function refreshTable(explicitFilter?: Filter): Promise<void> {
   const filter = explicitFilter ?? currentFilter()
   const filterText = fresh ? currentFilterText() : tableFilterText
   const e = tableEpoch.bump()
+  const reqOffset = tableOffset
   const [rows, total] = await Promise.all([
-    window.anubee.table(filter, { limit: TABLE_PAGE, offset: tableOffset }, activeRunId),
+    window.anubee.table(filter, { limit: TABLE_PAGE, offset: reqOffset }, activeRunId),
     window.anubee.count(filter, activeRunId),
   ])
   if (!tableEpoch.isCurrent(e)) return // a newer refresh superseded this one; it owns the repaint
@@ -305,6 +307,7 @@ async function refreshTable(explicitFilter?: Filter): Promise<void> {
   tableFilterText = filterText
   tableTotal = total
   tableRows = rows
+  renderedOffset = reqOffset
   currentLayout = parseLayout(activeEngine, savedColumns(activeEngine))
   const elapsedMax = rows.reduce((m, r) => Math.max(m, r.elapsed ?? 0), 0)
   renderTable(rows, currentLayout.columns, selectRow, tableBadgeFor, elapsedMax)
@@ -1346,7 +1349,7 @@ async function jumpToPosition(n: number): Promise<void> {
 const jumpToRecord = makeRecordJump({
   position: id => window.anubee.position(tableFilter, id, activeRunId),
   total: () => tableTotal,
-  offset: () => tableOffset,
+  offset: () => renderedOffset,
   pageSize: TABLE_PAGE,
   goTo: async o => { tableOffset = o; await pageTable() },
   rows: () => tableRows,

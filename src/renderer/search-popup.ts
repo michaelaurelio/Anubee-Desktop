@@ -221,7 +221,7 @@ export function openSearchPopup(): void {
     title: 'Search records', subtitle: subtitle(), width: 520, closeOnBackdrop: false, className: 'search-popup',
     render: build,
     onClose: () => {
-      open = false; clearTimeout(timer); timer = undefined; epoch.bump(); els = undefined
+      open = false; clearTimeout(timer); timer = undefined; epoch.bump(); jumpSeq++; els = undefined
     },
   })
   const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg')

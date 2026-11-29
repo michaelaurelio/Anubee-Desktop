@@ -184,6 +184,20 @@ describe('search popup', () => {
     expect(q('.sp-count').textContent).toBe('not in the current table')
   })
 
+  it('a stale jump miss cannot paint in a reopened popup', async () => {
+    const j = deferred<boolean>()
+    jump.mockReturnValueOnce(j.promise)
+    P.openSearchPopup()
+    await typeAndRun('xbin')
+    key('Enter')
+    M.closeModal()
+    P.openSearchPopup()
+    await vi.advanceTimersByTimeAsync(0)
+    j.resolve(false)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(q('.sp-count').textContent).not.toBe('not in the current table')
+  })
+
   it('drops stale responses', async () => {
     const a = deferred<SearchPage>(), b = deferred<SearchPage>()
     run.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise)
