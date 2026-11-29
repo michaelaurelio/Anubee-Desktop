@@ -450,10 +450,10 @@ export class GraphStore {
     const { where, params } = filterToSql(filter)
     if (this.engineOf(rid) === 'funcs') {
       return this.scalar(
-        `SELECT count(*) n FROM ev WHERE run_id = ${rid} AND type = 'call' AND span IS NULL AND ${where}`, params)
+        `SELECT count(*) n FROM ev WHERE run_id = ${rid} AND type = 'call' AND span IS NULL AND (${where})`, params)
     }
     return this.scalar(
-      `SELECT count(*) n FROM ev WHERE run_id = ${rid} AND type = 'syscall' AND span IS NULL AND ${where}`,
+      `SELECT count(*) n FROM ev WHERE run_id = ${rid} AND type = 'syscall' AND span IS NULL AND (${where})`,
       params,
     )
   }

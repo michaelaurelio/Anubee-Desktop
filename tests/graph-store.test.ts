@@ -876,6 +876,14 @@ describe('GraphStore.recordChain', () => {
 
 describe('GraphStore.table and count', () => {
   const P = { limit: 100, offset: 0 }
+  it('count agrees with the table length for filters that produce an OR', async () => {
+    for (const make of [fixture, funcsFixture]) {
+      store = new GraphStore(); await store.ingest(make())
+      for (const f of [{ text: 'a' }, { text: 'libc' }, { tid: 101, text: 'e' }]) {
+        expect(await store.count(f)).toBe((await store.table(f, { limit: 500, offset: 0 })).length)
+      }
+    }
+  })
   it('table and count ignore a stray search argument', async () => {
     store = new GraphStore(); await store.ingest(fixture())
     const t = (store.table as unknown as (...a: unknown[]) => Promise<TableRow[]>)
