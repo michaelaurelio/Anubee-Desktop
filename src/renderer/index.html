@@ -135,6 +135,9 @@
 
       .resize-handle { width: 5px; flex: 0 0 auto; background: var(--border); cursor: col-resize; position: relative; }
       .resize-handle::after { content: ''; position: absolute; inset: 0 -3px; }
+      #table mark { background: var(--accent-soft); color: var(--accent-fg); border-radius: 2px; }
+      .search-pill { display:inline-block; margin-left:6px; padding:0 5px; font-size:10px; line-height:14px;
+                     color:var(--accent-fg); border:1px solid var(--accent-bd); border-radius:8px; white-space:nowrap; }
       .resize-handle:hover { background: var(--accent-bd); }
 
       #view { flex: 1 1 auto; position: relative; background: var(--surface); overflow: hidden; }
