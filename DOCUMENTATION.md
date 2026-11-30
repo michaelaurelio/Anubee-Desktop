@@ -975,11 +975,19 @@ flowchart LR
 ### Loaded mode
 
 Reads `type:lib` records from the opened run via `GraphStore.libTable`. Each row
-displays a library basename, its load address base, and flags for whether the
+displays a library name, its load address base, and flags for whether the
 library was successfully mapped (`lib`) or unmapped (`unlib` - unresolved symbol
 addresses). The view re-fetches the table on every tab click (sparse records, low
 cost). Rows display in ingest sequence - there is no wall-clock timestamp in the
 JSONL schema to compute a `mapped` time the way live mode's `t+X.Xs` column does.
+
+A library mapped straight out of an APK (`extractNativeLibs=false`) is named by
+the inner `.so` the record's `soname` carries (e.g. `libexample.so`), and the **APK**
+column shows the APK it lives in (e.g. `split_config.arm64_v8a.apk`). Any other
+row shows its file's basename and `-` in the APK column. The row's tooltip is
+always the full on-disk path. Runs captured before anubee recorded `soname` in
+every engine show the APK name instead; capture again with a current build. The
+same naming applies in live mode.
 
 ### Live mode
 
