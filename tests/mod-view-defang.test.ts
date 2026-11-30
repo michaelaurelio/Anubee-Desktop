@@ -15,7 +15,7 @@ const M = createRequire(__filename)(resolve(MOD_VIEW, 'model.js')) as {
 }
 M.setTlds(readFileSync(resolve(MOD_VIEW, 'tlds.txt'), 'utf-8'))
 
-describe('vendored mod-view defang against the shared cases', () => {
+describe('mod-view defang against the shared cases', () => {
   for (const c of cases) {
     const fn = c.fn === 'defang' ? M.defang : M.defangUrls
     it(`${c.fn}: ${c.name}`, () => {

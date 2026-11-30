@@ -50,7 +50,7 @@ const cases: [string, Partial<ModRunPayload>][] = [
   ['no-marks.jsonl', { marksText: null }],
 ]
 
-describe('run view parity with the vendored view', () => {
+describe('run view parity with Anubee mod-view', () => {
   it.each(cases)('%s %j renders byte-equal to renderView(buildView(input))', (file, over) => {
     const host = document.createElement('div'); document.body.appendChild(host)
     const view = createRunView(host, { chooseProfile: vi.fn(), reload: vi.fn(), copy: vi.fn(), openExternal: vi.fn(), open: vi.fn(), onError: vi.fn() }, ASSETS)

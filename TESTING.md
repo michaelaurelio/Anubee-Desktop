@@ -76,5 +76,4 @@ the window URL unchanged (the harness stubs `shell.openExternal` so no browser
 opens). Look at all three: card text and actor dots legible in both themes, no
 unstyled or white blocks, the same fonts as the rest of the app. Use only
 synthetic fixtures here, never a real lab run or anything under a `payloads/`
-folder. To refresh the vendored view see "Vendored mod run view" in
-DOCUMENTATION.md.
+folder.
