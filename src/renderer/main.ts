@@ -690,7 +690,9 @@ const runView = createRunView(document.getElementById('run')!, {
   openExternal: url => window.anubee.modRunOpenExternal(url),
   open: () => { void window.anubee.openFile().then(r => { reportOpenError(r, errorToast) }, () => {}) },
   onError: errorToast,
+  chooseAnubeeDir: () => window.anubee.modViewChooseDir(),
 })
+void window.anubee.modViewAssets().then(({ assets }) => { runView.setAssets(assets) }, () => {})
 wireModRun(window.anubee, runView, showView, errorToast)
 window.anubee.onLibMapped(l => libView.applyMapped(l))
 window.anubee.onLibUnmapped(l => libView.applyUnmapped(l))

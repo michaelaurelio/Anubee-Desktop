@@ -1892,35 +1892,33 @@ progress and completion or failure is never silent-and-blank:
   loader clears with the existing `selEpoch` so a superseded selection never
   clears the loader out from under the selection that replaced it.
 
-## Vendored mod run view
+## Mod run view (loaded from Anubee)
 
-`src/renderer/mod-view/` holds Anubee's shared mod run view (`model.js`,
-`render.js`, `templates.json`, `tlds.txt`, `view.css`), copied byte for byte from the
-sibling Anubee checkout's `tools/mod-view/` by `scripts/vendor-mod-view.mjs`.
-Its `testdata/` is copied to `tests/fixtures/mod-view/`. `VENDORED.json` records
-the Anubee commit and the sha256 of every vendored file and fixture;
-`tests/mod-view-drift.test.ts` fails if a copy is edited or drifts from the
-sibling. `model.js` and `render.js` attach `AnubeeModView` to `globalThis` when
-there is no `module` (the renderer) and use `module.exports` under Node. Git is
-told not to rewrite these files (`-text` in `.gitattributes`) because the
-fixtures carry BOM and CRLF bytes on purpose.
+Desktop loads Anubee's shared mod run view (`model.js`, `render.js`,
+`templates.json`, `never-hide.json`, `tlds.txt`, `view.css`) directly from the
+`Anubee` repository's `tools/mod-view/` via `src/main/anubee-dir.ts` (checking
+`ANUBEE_DIR`, the saved path in `userData/mod-view.json`, and sibling
+`../Anubee`). If not found, the Mod tab prompts the user to pick the Anubee
+repository folder. `model.js` and `render.js` attach `AnubeeModView` to
+`globalThis` when there is no `module` (the renderer) and use `module.exports`
+under Node.
 
 Network values are defanged by the model (`AnubeeModView.defang`). `tlds.txt` is the
 IANA TLD snapshot it uses; nothing is fetched at runtime. A host that runs the model
 without a filesystem passes the file's text as `input.tlds` to `buildView`; without it
 every dot of a hostname is bracketed.
 
-## Run tab
+## Mod tab
 
-A mod run (an `anubee mod` JSONL) is shown in the Run tab through the vendored view
-(see "Vendored mod run view"). The view renders inside a shadow root; Desktop's own
+A mod run (an `anubee mod` JSONL) is shown in the Mod tab through Anubee's shared
+view (see "Mod run view"). The view renders inside a shadow root; Desktop's own
 header sits outside it and only states where the run and its profile came from.
 Colours come from Desktop's theme tokens by inheritance, so the tab follows the
 dark/light toggle; the view's CSS is never edited here.
 
 ```mermaid
 flowchart LR
-    O["Open JSONL / Ctrl+O /<br/>Run tab button / launch file"] --> S["sniff the first lines:<br/>mod record types?"]
+    O["Open JSONL / Ctrl+O /<br/>Mod tab button / launch file"] --> S["sniff the first lines:<br/>mod record types?"]
     S -- no --> I["ingest: graph, table"]
     S -- yes --> G["allowlisted reader<br/>(guarded handles)"]
     G --> P["noise profile lookup"]
@@ -1931,7 +1929,7 @@ flowchart LR
 ```
 
 - **Opening.** The primary open sniffs the head of the file. Mod record types go to
-  the reader and the Run tab; anything else goes to the ingest. Every other ingest
+  the reader and the Mod tab; anything else goes to the ingest. Every other ingest
   entry point (Compare, project-open, Capture ingest, MCP loads) refuses a mod run
   and any guarded path, with a message pointing at Open JSONL. One mod run is open at a
   time; Reload re-reads it and *Open another run...* replaces it.
@@ -1951,12 +1949,10 @@ flowchart LR
   A copy button ignores clicks while its result label is showing.
 - **Refusals.** A syscall run opened through a final symlink, or from inside a
   folder named `payloads`, is refused.
-- **Search and Find.** The Run tab hides the record table and the filter bar, so
+- **Search and Find.** The Mod tab hides the record table and the filter bar, so
   Ctrl+F (Search) is ignored there and an open Search popup closes when the tab
   shows; Ctrl+Shift+F (Find) stays graph-only (see "Filter, Search and Find").
-- **Re-vendoring.** After an Anubee view change lands: `node scripts/vendor-mod-view.mjs
-  [anubeeDir]`, run `npm test` (the drift test), commit the result.
 - **Screenshots.** `npm run shots` builds a synthetic lab tree in a temp folder from
-  `tests/fixtures/mod-view/` and captures `10-run-tab-dark.png`,
+  `Anubee/tools/mod-view/testdata/` and captures `10-run-tab-dark.png`,
   `11-run-tab-light.png` and `12-run-tab-evidence.png`, and asserts a defanged
   value is on screen and an ATT&CK click does not navigate the window.

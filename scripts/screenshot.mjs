@@ -590,10 +590,10 @@ try {
   console.warn('Failed to clean up temp directory:', e.message)
 }
 
-// 10. Run tab: a synthetic mod run (built from the shared fixtures in a temp lab
+// 10. Mod tab: a synthetic mod run (built from the shared fixtures in a temp lab
 // tree) opened on launch, shown in both themes, one Evidence panel expanded.
 {
-  const fx = resolve(root, 'tests/fixtures/mod-view')
+  const fx = resolve(process.env.ANUBEE_DIR || resolve(root, '../Anubee'), 'tools/mod-view/testdata')
   const lab = mkdtempSync(resolve(tmpdir(), 'anubee-desktop-lab-'))
   const runDir = resolve(lab, 'runs/r1')
   mkdirSync(runDir, { recursive: true })
@@ -625,7 +625,7 @@ try {
   await runShot('10-run-tab-dark.png')
   const defanged = await runWin.evaluate(() =>
     document.querySelector('.run-panel').shadowRoot.textContent.includes('[.]'))
-  if (!defanged) throw new Error('Run tab shows no defanged value ([.])')
+  if (!defanged) throw new Error('Mod tab shows no defanged value ([.])')
   await runWin.click('#theme-toggle')
   await runWin.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'light')
   await runShot('11-run-tab-light.png')
@@ -644,7 +644,7 @@ try {
     a.click()
     return true
   })
-  if (!linked) throw new Error('Run tab has no ATT&CK link to click')
+  if (!linked) throw new Error('Mod tab has no ATT&CK link to click')
   await runWin.waitForTimeout(500)
   if (runWin.url() !== urlBefore) throw new Error('clicking an ATT&CK link navigated the window')
   await runApp.close()

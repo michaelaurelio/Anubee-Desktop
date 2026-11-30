@@ -21,7 +21,8 @@ import type { DiffRow } from '@shared/diff'
 import { readHead, isModRun } from '@shared/mod-sniff'
 import { readModRun } from './mod-run-reader'
 import { ModProfileStore } from './mod-profile-store'
-import { modViewModel } from './mod-view-model'
+import { getModViewModel } from './mod-view-model'
+import { isValidAnubeeDir, readModViewAssets, resolveAnubeeDir } from './anubee-dir'
 import { routePrimary, guardNonPrimary, reloadRun, chooseProfileRun, ingestGuarded, ModRunGate, isAttackUrl } from './mod-routing'
 import { installNavGuard } from './nav-guard'
 import { pathToFileURL } from 'node:url'
@@ -277,12 +278,17 @@ function loadPath(path: string): Promise<{ runId: number; eventCount: number; er
 const modGate = new ModRunGate()
 let profileStore: ModProfileStore | null = null
 const modProfiles = (): ModProfileStore => (profileStore ??= new ModProfileStore(app.getPath('userData')))
+const currentAnubeeDir = (): string | null =>
+  resolveAnubeeDir({ saved: modProfiles().getAnubeeDir(), appPath: app.getAppPath() })
 const sniff = {
   readHead: (p: string) => readHead(p),
-  isModRun: (h: string[]) => isModRun(h, modViewModel.MOD_TYPES),
+  isModRun: (h: string[]) => {
+    const dir = currentAnubeeDir()
+    return dir ? isModRun(h, getModViewModel(dir).MOD_TYPES) : false
+  },
 }
 
-// Primary open: a mod run goes to the Run tab, anything else to the ingest.
+// Primary open: a mod run goes to the Mod tab, anything else to the ingest.
 function openPrimary(path: string) {
   return routePrimary(path, {
     ...sniff,
@@ -321,6 +327,27 @@ ipcMain.handle('modrun:reload', async (_e, runPath: string) => {
 ipcMain.handle('modrun:openExternal', async (_e, url: string) => {
   if (!isAttackUrl(url)) throw new Error('Only https://attack.mitre.org links can be opened')
   await shell.openExternal(new URL(url).href)
+})
+ipcMain.handle('modview:getAssets', () => {
+  const anubeeDir = currentAnubeeDir()
+  return { anubeeDir, assets: anubeeDir ? readModViewAssets(anubeeDir) : null }
+})
+ipcMain.handle('modview:chooseAnubeeDir', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Select Anubee repository folder',
+    buttonLabel: 'Select Anubee folder',
+    properties: ['openDirectory'],
+  })
+  if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true }
+  const chosen = r.filePaths[0]
+  if (!isValidAnubeeDir(chosen)) {
+    return {
+      ok: false,
+      error: 'That folder does not contain tools/mod-view/. Please select the Anubee repository folder.',
+    }
+  }
+  modProfiles().setAnubeeDir(chosen)
+  return { ok: true, anubeeDir: chosen, assets: readModViewAssets(chosen) }
 })
 
 ipcMain.handle('tracer:config:get', () => loadConfig(app.getPath('userData')))

@@ -5,7 +5,7 @@
 //   badging.txt, noise-profile.json; noise-profile.json in the parent and
 //   grandparent folders; and the chosen / remembered profile path.
 import { basename, dirname, join } from 'node:path'
-import { modViewModel } from './mod-view-model'
+import { getModViewModel } from './mod-view-model'
 import { nodeFsLike, readCapped } from '../shared/safe-file'
 import type { FsLike, Refusal } from '../shared/safe-file'
 import type { ModRunPayload, ModProfileSource } from '../shared/mod-run-types'
@@ -70,7 +70,7 @@ export async function readModRun(
 
   const run = await readCapped(fs, runPath, RUN_CAP)
   if (!run.ok) {
-    if (run.why === 'toobig') throw new Error("This run file is larger than 256 MiB; the Run tab can't open it yet")
+    if (run.why === 'toobig') throw new Error("This run file is larger than 256 MiB; the Mod tab can't open it yet")
     throw new Error(`The run file cannot be read (${run.why})`)
   }
   const raw = run.buf
@@ -113,7 +113,7 @@ export async function readModRun(
       const text = decode(b)
       const j: unknown = tooDeep(text) ? null : JSON.parse(text)
       if (j !== null && typeof j === 'object' && !Array.isArray(j)) {
-        if ((j as { version?: unknown }).version === modViewModel.PROFILE_VERSION) return j as object
+        if ((j as { version?: unknown }).version === getModViewModel().PROFILE_VERSION) return j as object
         notes.push(`${basename(p)} has an unsupported version; skipped`)
         return null
       }
@@ -143,8 +143,8 @@ export async function readModRun(
     records,
     skippedLines,
     marksText,
-    meta: metaText === null ? null : modViewModel.parseMeta(metaText),
-    badging: badgingText === null ? null : modViewModel.parseBadging(badgingText),
+    meta: metaText === null ? null : getModViewModel().parseMeta(metaText),
+    badging: badgingText === null ? null : getModViewModel().parseBadging(badgingText),
     profile,
     profileSource,
     profilePath,

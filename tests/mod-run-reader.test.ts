@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { readModRun } from '../src/main/mod-run-reader'
 
-const FIX = resolve(__dirname, 'fixtures/mod-view')
+import { resolveAnubeeDir } from '../src/main/anubee-dir'
+
+const FIX = resolve(resolveAnubeeDir()!, 'tools/mod-view/testdata')
 let lab: string
 let run: string
 let jsonl: string
@@ -275,7 +277,7 @@ describe('readModRun', () => {
     })
     it('throws a clear error for a run over 256 MiB', async () => {
       truncateSync(jsonl, 257 * 1024 * 1024)
-      await expect(readModRun(jsonl, {})).rejects.toThrow("This run file is larger than 256 MiB; the Run tab can't open it yet")
+      await expect(readModRun(jsonl, {})).rejects.toThrow("This run file is larger than 256 MiB; the Mod tab can't open it yet")
     })
     it('refuses a FIFO as a sidecar without blocking', async () => {
       rmSync(join(run, 'meta.txt'))

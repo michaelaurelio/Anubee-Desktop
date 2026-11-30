@@ -2,21 +2,20 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createRequire } from 'node:module'
+import { resolveAnubeeDir } from '../src/main/anubee-dir'
 
-// Runs the vendored model against the vendored shared cases, so the copy is
-// proven to behave (the drift test only proves it is unchanged).
-const VENDORED = resolve(__dirname, '../src/renderer/mod-view')
+const MOD_VIEW = resolve(resolveAnubeeDir()!, 'tools/mod-view')
 const cases: { fn: 'defang' | 'backstop'; name: string; in: string; out: string }[] = JSON.parse(
-  readFileSync(resolve(__dirname, 'fixtures/mod-view/defang-cases.json'), 'utf-8')
+  readFileSync(resolve(MOD_VIEW, 'testdata/defang-cases.json'), 'utf-8')
 )
-const M = createRequire(__filename)(resolve(VENDORED, 'model.js')) as {
+const M = createRequire(__filename)(resolve(MOD_VIEW, 'model.js')) as {
   defang(s: string | null): string | null
   defangUrls(s: string | null): string | null
   setTlds(text: string): void
 }
-M.setTlds(readFileSync(resolve(VENDORED, 'tlds.txt'), 'utf-8'))
+M.setTlds(readFileSync(resolve(MOD_VIEW, 'tlds.txt'), 'utf-8'))
 
-describe('vendored mod-view defang against the shared cases', () => {
+describe('mod-view defang against the shared cases', () => {
   for (const c of cases) {
     const fn = c.fn === 'defang' ? M.defang : M.defangUrls
     it(`${c.fn}: ${c.name}`, () => {

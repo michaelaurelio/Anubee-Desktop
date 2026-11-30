@@ -5,9 +5,11 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { isModRun, readHead } from '../src/shared/mod-sniff'
+import { resolveAnubeeDir } from '../src/main/anubee-dir'
 
-const MOD = createRequire(__filename)('../src/renderer/mod-view/model.js').MOD_TYPES as string[]
-const FIX = resolve(__dirname, 'fixtures/mod-view')
+const MV = resolve(resolveAnubeeDir()!, 'tools/mod-view')
+const MOD = createRequire(__filename)(join(MV, 'model.js')).MOD_TYPES as string[]
+const FIX = resolve(MV, 'testdata')
 
 let dir: string
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'anubee-sniff-')) })

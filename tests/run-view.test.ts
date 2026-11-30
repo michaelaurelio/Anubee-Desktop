@@ -3,9 +3,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createRunView, type RunViewApi } from '../src/renderer/run-view'
+import { readModViewAssets, resolveAnubeeDir } from '../src/main/anubee-dir'
 import type { ModRunPayload } from '../src/shared/mod-run-types'
 
-const FX = resolve(__dirname, 'fixtures/mod-view')
+const ASSETS = readModViewAssets(resolveAnubeeDir()!)
+
+const FX = resolve(resolveAnubeeDir()!, 'tools/mod-view/testdata')
 const text = (n: string): string => readFileSync(resolve(FX, n), 'utf-8')
 const jsonl = (n: string): object[] => text(n).split('\n').filter(l => l.trim()).map(l => JSON.parse(l))
 
@@ -31,7 +34,7 @@ function make(over: Partial<RunViewApi> = {}) {
   const host = document.createElement('div')
   document.body.appendChild(host)
   const a = api(over)
-  const view = createRunView(host, a)
+  const view = createRunView(host, a, ASSETS)
   const shadowOf = (): ShadowRoot => host.querySelector('.run-panel')!.shadowRoot!
   return { host, a, view, shadowOf }
 }

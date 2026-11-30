@@ -23,12 +23,12 @@ npm test         # unit + integration (vitest)
 npm run typecheck
 ```
 
-## Run tab (mod runs)
+## Mod tab (mod runs)
 
-The **Run** tab shows an `anubee mod` run as Anubee's run view: what the sample did,
+The **Mod** tab shows an `anubee mod` run as Anubee's run view: what the sample did,
 in order, with the lab's own actions told apart. Open a mod run with **Open JSONL**
-(Open in the rail, Ctrl+O, or the Run tab's own button); Desktop recognizes it as a
-mod run and routes it to the Run tab instead of the graph. Syscall and funcs runs
+(Open in the rail, Ctrl+O, or the Mod tab's own button); Desktop recognizes it as a
+mod run and routes it to the Mod tab instead of the graph. Syscall and funcs runs
 open as before.
 
 - **Noise profile.** Looked up in this order: the profile you chose with *Change

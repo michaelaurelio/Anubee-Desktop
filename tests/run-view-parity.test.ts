@@ -4,10 +4,13 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { createRunView } from '../src/renderer/run-view'
+import { readModViewAssets, resolveAnubeeDir } from '../src/main/anubee-dir'
 import type { ModRunPayload } from '../src/shared/mod-run-types'
 
-const V = resolve(__dirname, '../src/renderer/mod-view')
-const FX = resolve(__dirname, 'fixtures/mod-view')
+const ANUBEE_DIR = resolveAnubeeDir()!
+const V = resolve(ANUBEE_DIR, 'tools/mod-view')
+const ASSETS = readModViewAssets(ANUBEE_DIR)
+const FX = resolve(V, 'testdata')
 const req = createRequire(__filename)
 const M = req(resolve(V, 'model.js')) as Record<string, (...a: unknown[]) => unknown>
 req(resolve(V, 'render.js'))
@@ -47,10 +50,10 @@ const cases: [string, Partial<ModRunPayload>][] = [
   ['no-marks.jsonl', { marksText: null }],
 ]
 
-describe('run view parity with the vendored view', () => {
+describe('run view parity with Anubee mod-view', () => {
   it.each(cases)('%s %j renders byte-equal to renderView(buildView(input))', (file, over) => {
     const host = document.createElement('div'); document.body.appendChild(host)
-    const view = createRunView(host, { chooseProfile: vi.fn(), reload: vi.fn(), copy: vi.fn(), openExternal: vi.fn(), open: vi.fn(), onError: vi.fn() })
+    const view = createRunView(host, { chooseProfile: vi.fn(), reload: vi.fn(), copy: vi.fn(), openExternal: vi.fn(), open: vi.fn(), onError: vi.fn() }, ASSETS)
     const p: ModRunPayload = { ...base(), records: jsonl(file), ...over }
     view.show(p)
     const root = host.querySelector('.run-panel')!.shadowRoot!

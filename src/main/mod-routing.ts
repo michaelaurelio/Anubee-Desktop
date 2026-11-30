@@ -1,8 +1,8 @@
-// Decides, for each open path, whether a file is a mod run (Run tab) or goes to
+// Decides, for each open path, whether a file is a mod run (Mod tab) or goes to
 // the DuckDB ingest. Pure: every effect is injected.
 import type { ModRunPayload } from '@shared/mod-run-types'
 
-export const MOD_RUN_REFUSAL = 'This is a mod run; open it with Open JSONL to see it in the Run tab'
+export const MOD_RUN_REFUSAL = 'This is a mod run; open it with Open JSONL to see it in the Mod tab'
 
 export interface Summary { runId: number; eventCount: number; errors: number; kinds: ('syscall' | 'funcs')[] }
 

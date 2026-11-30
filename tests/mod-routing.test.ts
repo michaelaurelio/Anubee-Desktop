@@ -59,7 +59,7 @@ describe('guardNonPrimary', () => {
   it('mod run: refusal text', async () => {
     const d = deps(true)
     expect(await guardNonPrimary('/r/run.jsonl', d)).toBe(MOD_RUN_REFUSAL)
-    expect(MOD_RUN_REFUSAL).toBe('This is a mod run; open it with Open JSONL to see it in the Run tab')
+    expect(MOD_RUN_REFUSAL).toBe('This is a mod run; open it with Open JSONL to see it in the Mod tab')
   })
   it('syscall run: null (go ahead and ingest)', async () => {
     expect(await guardNonPrimary('/r/s.jsonl', deps(false))).toBeNull()

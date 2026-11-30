@@ -7,7 +7,7 @@ import type { McpLogEntry } from '../main/mcp-log'
 import type { McpState } from '../main/mcp-control'
 import type { SyscallEvent, CoverageEvent, FuncEvent } from '@shared/events'
 import type { RendererView } from '@shared/view-snapshot'
-import type { ModRunPayload } from '@shared/mod-run-types'
+import type { ModRunPayload, ModViewAssetsState, ModViewChooseDirResult } from '@shared/mod-run-types'
 
 declare global {
   interface Window {
@@ -19,6 +19,8 @@ declare global {
       modRunChooseProfile(runPath: string): Promise<ModRunPayload | null>
       modRunReload(runPath: string): Promise<ModRunPayload>
       modRunOpenExternal(url: string): Promise<void>
+      modViewAssets(): Promise<ModViewAssetsState>
+      modViewChooseDir(): Promise<ModViewChooseDirResult>
       saveProject(runId: number, layout?: unknown): Promise<{ path?: string; canceled?: boolean; error?: string }>
       openProject(): Promise<{
         summary?: { runId: number; eventCount: number; errors: number; kinds: ('syscall' | 'funcs')[] }
