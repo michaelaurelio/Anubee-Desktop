@@ -107,7 +107,7 @@ export function createLibView(host: HTMLElement, deps: LibViewDeps): LibViewApi 
 
   function renderHead(): void {
     const sel = source === 'live' ? '<th style="width:22px"></th>' : ''
-    thead.innerHTML = `<tr>${sel}<th>Library</th><th>soname</th><th>base</th><th>size</th><th>pid</th><th>mapped</th><th>flags</th></tr>`
+    thead.innerHTML = `<tr>${sel}<th>Library</th><th>APK</th><th>base</th><th>size</th><th>pid</th><th>mapped</th><th>flags</th></tr>`
   }
 
   // A row is only dumpable if its `library` is an on-disk path (dump derives the
@@ -135,9 +135,14 @@ export function createLibView(host: HTMLElement, deps: LibViewDeps): LibViewApi 
     const trail = baselineState && cs && baselineState !== cs
       ? ` (${stateWord[baselineState]} at t+${((atMs ?? 0) / 1000).toFixed(1)}s -> ${stateWord[cs]} at t+${(((r as RowX).checkedAtMs ?? 0) / 1000).toFixed(1)}s)`
       : ''
+    // A library mapped straight out of an APK is named by its inner .so
+    // (soname); the APK it lives in goes in the second column. `library`
+    // itself stays the on-disk path (dump and the title tooltip use it).
+    const file = r.library.split('/').pop() ?? r.library
+    const apk = r.soname && r.library.endsWith('.apk') ? file : '-'
     return `<tr class="${r.unmapped ? 'unmap' : ''}" data-k="${esc(k)}" title="${esc(r.library)}${trail}">
-      ${cb}<td class="lib-name">${esc(r.library.split('/').pop() ?? r.library)}</td>
-      <td>${r.soname ? esc(r.soname) : '-'}</td><td>${esc(r.base)}</td><td>${humanBytes(r.size)}</td>
+      ${cb}<td class="lib-name">${esc(r.soname || file)}</td>
+      <td>${esc(apk)}</td><td>${esc(r.base)}</td><td>${humanBytes(r.size)}</td>
       <td>${r.pid}</td><td>${mapped}</td><td>${flags}</td></tr>`
   }
 

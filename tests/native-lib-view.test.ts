@@ -617,3 +617,43 @@ describe('native-lib-view selection bar (task 2)', () => {
     expect(verified).toEqual([[7, ['0x1']]])
   })
 })
+
+describe('native-lib-view library naming', () => {
+  const APK = '/data/app/~~x/dev.anubee.detector-1/split_config.arm64_v8a.apk'
+
+  // Loaded mode renders the rows from deps.loadedRows on mount; returns the
+  // first body row's Library cell, the cell after it, and the row element.
+  async function firstRow(r: LibRow): Promise<{ name: string; apk: string; tr: HTMLElement; host: HTMLElement }> {
+    const { host, deps } = make({ loadedRows: vi.fn(async () => [r]) })
+    createLibView(host, deps)
+    await vi.waitFor(() => expect(host.querySelector('.lib-tbl tbody tr')).not.toBeNull())
+    const tr = host.querySelector('.lib-tbl tbody tr') as HTMLElement
+    const name = tr.querySelector('.lib-name') as HTMLElement
+    return { name: name.textContent ?? '', apk: (name.nextElementSibling as HTMLElement).textContent ?? '', tr, host }
+  }
+
+  it('names an APK-embedded library by its inner .so and shows the APK beside it', async () => {
+    const { name, apk, tr } = await firstRow(row({ library: APK, soname: 'libexample.so' }))
+    expect(name).toBe('libexample.so')
+    expect(apk).toBe('split_config.arm64_v8a.apk')
+    expect(tr.title).toBe(APK)
+  })
+
+  it('falls back to the APK name when an old capture has no soname', async () => {
+    const { name, apk } = await firstRow(row({ library: APK, soname: null }))
+    expect(name).toBe('split_config.arm64_v8a.apk')
+    expect(apk).toBe('-')
+  })
+
+  it('shows no APK for an on-disk library', async () => {
+    const { name, apk } = await firstRow(row())
+    expect(name).toBe('libsentinel.so')
+    expect(apk).toBe('-')
+  })
+
+  it('heads the second column APK', async () => {
+    const { host } = await firstRow(row())
+    const ths = [...host.querySelectorAll('.lib-tbl thead th')].map(t => t.textContent)
+    expect(ths[1]).toBe('APK')
+  })
+})
