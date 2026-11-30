@@ -275,7 +275,7 @@ describe('readModRun', () => {
     })
     it('throws a clear error for a run over 256 MiB', async () => {
       truncateSync(jsonl, 257 * 1024 * 1024)
-      await expect(readModRun(jsonl, {})).rejects.toThrow("This run file is larger than 256 MiB; the Run tab can't open it yet")
+      await expect(readModRun(jsonl, {})).rejects.toThrow("This run file is larger than 256 MiB; the Mod tab can't open it yet")
     })
     it('refuses a FIFO as a sidecar without blocking', async () => {
       rmSync(join(run, 'meta.txt'))

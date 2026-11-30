@@ -288,7 +288,7 @@ const sniff = {
   },
 }
 
-// Primary open: a mod run goes to the Run tab, anything else to the ingest.
+// Primary open: a mod run goes to the Mod tab, anything else to the ingest.
 function openPrimary(path: string) {
   return routePrimary(path, {
     ...sniff,

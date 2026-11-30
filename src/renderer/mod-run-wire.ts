@@ -1,4 +1,4 @@
-// Glue between main's mod-run broadcasts and the Run tab, kept out of main.ts
+// Glue between main's mod-run broadcasts and the Mod tab, kept out of main.ts
 // so it can be tested.
 import type { ModRunPayload } from '@shared/mod-run-types'
 
@@ -15,7 +15,7 @@ export function wireModRun(
   bridge.onModRunError(message => toast(message))
 }
 
-// A syscall/funcs run loading from the Run tab's own open button must not leave
+// A syscall/funcs run loading from the Mod tab's own open button must not leave
 // the Run view over the graph's table and panels.
 export const viewAfterLoad = (current: AppView): AppView => (current === 'run' ? 'graph' : current)
 

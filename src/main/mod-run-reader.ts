@@ -70,7 +70,7 @@ export async function readModRun(
 
   const run = await readCapped(fs, runPath, RUN_CAP)
   if (!run.ok) {
-    if (run.why === 'toobig') throw new Error("This run file is larger than 256 MiB; the Run tab can't open it yet")
+    if (run.why === 'toobig') throw new Error("This run file is larger than 256 MiB; the Mod tab can't open it yet")
     throw new Error(`The run file cannot be read (${run.why})`)
   }
   const raw = run.buf
