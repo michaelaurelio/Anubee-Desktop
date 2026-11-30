@@ -9,7 +9,7 @@ import { resolveAnubeeDir } from '../src/main/anubee-dir'
 
 const MV = resolve(resolveAnubeeDir()!, 'tools/mod-view')
 const MOD = createRequire(__filename)(join(MV, 'model.js')).MOD_TYPES as string[]
-const FIX = resolve(__dirname, 'fixtures/mod-view')
+const FIX = resolve(MV, 'testdata')
 
 let dir: string
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'anubee-sniff-')) })

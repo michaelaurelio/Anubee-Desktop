@@ -593,7 +593,7 @@ try {
 // 10. Mod tab: a synthetic mod run (built from the shared fixtures in a temp lab
 // tree) opened on launch, shown in both themes, one Evidence panel expanded.
 {
-  const fx = resolve(root, 'tests/fixtures/mod-view')
+  const fx = resolve(process.env.ANUBEE_DIR || resolve(root, '../Anubee'), 'tools/mod-view/testdata')
   const lab = mkdtempSync(resolve(tmpdir(), 'anubee-desktop-lab-'))
   const runDir = resolve(lab, 'runs/r1')
   mkdirSync(runDir, { recursive: true })

@@ -6,7 +6,7 @@ import { resolveAnubeeDir } from '../src/main/anubee-dir'
 
 const MOD_VIEW = resolve(resolveAnubeeDir()!, 'tools/mod-view')
 const cases: { fn: 'defang' | 'backstop'; name: string; in: string; out: string }[] = JSON.parse(
-  readFileSync(resolve(__dirname, 'fixtures/mod-view/defang-cases.json'), 'utf-8')
+  readFileSync(resolve(MOD_VIEW, 'testdata/defang-cases.json'), 'utf-8')
 )
 const M = createRequire(__filename)(resolve(MOD_VIEW, 'model.js')) as {
   defang(s: string | null): string | null

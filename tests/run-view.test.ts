@@ -8,7 +8,7 @@ import type { ModRunPayload } from '../src/shared/mod-run-types'
 
 const ASSETS = readModViewAssets(resolveAnubeeDir()!)
 
-const FX = resolve(__dirname, 'fixtures/mod-view')
+const FX = resolve(resolveAnubeeDir()!, 'tools/mod-view/testdata')
 const text = (n: string): string => readFileSync(resolve(FX, n), 'utf-8')
 const jsonl = (n: string): object[] => text(n).split('\n').filter(l => l.trim()).map(l => JSON.parse(l))
 

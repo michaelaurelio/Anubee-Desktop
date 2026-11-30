@@ -10,7 +10,7 @@ import type { ModRunPayload } from '../src/shared/mod-run-types'
 const ANUBEE_DIR = resolveAnubeeDir()!
 const V = resolve(ANUBEE_DIR, 'tools/mod-view')
 const ASSETS = readModViewAssets(ANUBEE_DIR)
-const FX = resolve(__dirname, 'fixtures/mod-view')
+const FX = resolve(V, 'testdata')
 const req = createRequire(__filename)
 const M = req(resolve(V, 'model.js')) as Record<string, (...a: unknown[]) => unknown>
 req(resolve(V, 'render.js'))

@@ -1945,6 +1945,6 @@ flowchart LR
   Ctrl+F (Search) is ignored there and an open Search popup closes when the tab
   shows; Ctrl+Shift+F (Find) stays graph-only (see "Filter, Search and Find").
 - **Screenshots.** `npm run shots` builds a synthetic lab tree in a temp folder from
-  `tests/fixtures/mod-view/` and captures `10-run-tab-dark.png`,
+  `Anubee/tools/mod-view/testdata/` and captures `10-run-tab-dark.png`,
   `11-run-tab-light.png` and `12-run-tab-evidence.png`, and asserts a defanged
   value is on screen and an ATT&CK click does not navigate the window.

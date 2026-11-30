@@ -68,7 +68,7 @@ Fix the renderer, re-run `npm run shots`, and diff the before/after.
 
 `npm run shots` also launches a second app against a synthetic mod run: a temp lab
 tree (`lab/noise-profile.json`, `lab/runs/r1/{run.jsonl, run.jsonl.marks,
-meta.txt, badging.txt}`) copied from `tests/fixtures/mod-view/`. It captures
+meta.txt, badging.txt}`) copied from `../Anubee/tools/mod-view/testdata/`. It captures
 `screenshots/10-run-tab-dark.png`, `11-run-tab-light.png` (after the theme
 toggle) and `12-run-tab-evidence.png` (one Evidence panel open), asserts a
 defanged value (`[.]`) is shown, and asserts that clicking an ATT&CK link leaves
