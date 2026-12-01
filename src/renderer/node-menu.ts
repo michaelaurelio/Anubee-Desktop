@@ -57,13 +57,27 @@ export function showNodeMenu(opts: ShowOpts): void {
 // opened from the right-click menu's Add Tag item. Same lifecycle as the menu
 // (fixed position, viewport clamp, dismiss on outside-click / Esc).
 let tagPopup: HTMLDivElement | undefined
+let tagResize: ResizeObserver | undefined
 let onTagDoc: ((e: MouseEvent) => void) | undefined
 let onTagKey: ((e: KeyboardEvent) => void) | undefined
 
 export function closeTagPopup(): void {
+  tagResize?.disconnect(); tagResize = undefined
   tagPopup?.remove(); tagPopup = undefined
   if (onTagDoc) { document.removeEventListener('mousedown', onTagDoc); onTagDoc = undefined }
   if (onTagKey) { document.removeEventListener('keydown', onTagKey); onTagKey = undefined }
+}
+
+// Top-left for a popup of `size` anchored at `anchor`: at the anchor when it
+// fits, else pulled back so it stays 8px inside the view; a popup larger than
+// the view is pinned to the top/left margin.
+export function clampPopup(
+  anchor: { x: number; y: number }, size: { w: number; h: number }, view: { w: number; h: number },
+): { left: number; top: number } {
+  return {
+    left: Math.max(8, Math.min(anchor.x, view.w - size.w - 8)),
+    top: Math.max(8, Math.min(anchor.y, view.h - size.h - 8)),
+  }
 }
 
 interface TagOpts {
@@ -79,12 +93,19 @@ export function showTagPopup(opts: TagOpts): void {
   Object.assign(tagPopup.style, { position: 'fixed', zIndex: '60' })
   opts.tagHost(tagPopup)
   document.body.appendChild(tagPopup)
-  // Clamp by the rendered size so the whole card stays at least 8px inside the window.
-  const w = tagPopup.offsetWidth || 340
-  const h = tagPopup.offsetHeight || 360
-  const x = Math.min(opts.anchor.x, window.innerWidth - w - 8)
-  const y = Math.min(opts.anchor.y, window.innerHeight - h - 8)
-  Object.assign(tagPopup.style, { left: Math.max(8, x) + 'px', top: Math.max(8, y) + 'px' })
+  // Keep the whole card at least 8px inside the window, re-clamping from the
+  // original anchor whenever it grows or shrinks (each Add adds a tag row).
+  const popup = tagPopup
+  const place = (): void => {
+    const { left, top } = clampPopup(opts.anchor, { w: popup.offsetWidth || 340, h: popup.offsetHeight || 360 },
+      { w: window.innerWidth, h: window.innerHeight })
+    Object.assign(popup.style, { left: left + 'px', top: top + 'px' })
+  }
+  place()
+  if (typeof ResizeObserver !== 'undefined') {
+    tagResize = new ResizeObserver(place)
+    tagResize.observe(popup)
+  }
   setTimeout(() => {
     onTagDoc = (e: MouseEvent) => { if (tagPopup && !tagPopup.contains(e.target as Node)) closeTagPopup() }
     onTagKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeTagPopup() }

@@ -423,7 +423,9 @@
       .te-sub { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .te-close { background: none; border: 0; color: var(--muted); font-size: 15px; line-height: 1; padding: 0 2px; cursor: pointer; }
       .te-close:hover { color: var(--text); }
-      .te-tags { padding: 8px 12px; border-bottom: 1px solid var(--border-soft); display: flex; flex-direction: column; gap: 2px; }
+      .te-tags { padding: 8px 12px; border-bottom: 1px solid var(--border-soft); display: flex; flex-direction: column; gap: 2px;
+        flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+      .te-head, .te-add, .te-foot { flex: none; }
       .te-row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 5px; }
       .te-row:hover { background: var(--hover); }
       .te-meta { flex: 1; min-width: 0; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -585,7 +587,9 @@
       .node-menu-item { padding: 6px 10px; cursor: pointer; font-size: 12px; color: var(--text); border-radius: 4px; }
       .node-menu-item:hover { background: var(--hover); }
       .tag-popup { background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
-                   box-shadow: 0 8px 24px rgba(0,0,0,.4); padding: 0; width: 340px; overflow: hidden; }
+                   box-shadow: 0 8px 24px rgba(0,0,0,.4); padding: 0; width: 340px; overflow: hidden;
+                   max-height: calc(100vh - 16px); display: flex; flex-direction: column; }
+      .tag-popup .tag-editor { flex: 1 1 auto; min-height: 0; }
       /* activity log modal */
       .log-term { height: 340px; overflow-y: auto; background: var(--panel, #10151f);
         border: 1px solid var(--border, #2a2f3a); border-radius: 6px; padding: 8px;
