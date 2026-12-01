@@ -331,10 +331,11 @@ regardless of how many lines a cell's content stacks internally.
 - **Tag dots.** The `tags` column renders each RASP tag category on the row's
   innermost native frame as its own small **colour dot**
   (`cat-dot cat-root|debugger|emulator|integrity|hook|custom`), always in that
-  fixed order, with the category names in the cell's tooltip. All six fit in
-  the 64px column, so a row with several tags never hides any of them (full
-  chips used to clip after the first). Tags still key on the row's `topNative` frame
-  only (offset dropped) - see the existing known-drawback entry in `BACKLOG.md`.
+  fixed order, with the category names in the cell's tooltip. All six (8px
+  dots, 3px apart) fit in the 64px column, so a row with several tags never
+  hides any of them (full chips used to clip after the first). Tags still key
+  on the row's `topNative` frame only (offset dropped) - see the existing
+  known-drawback entry in `BACKLOG.md`.
 
 - **Funcs duration bar + red negative retval.** The funcs `elapsed` column
   shows the formatted duration (`formatDuration`: ns/µs/ms/s) plus a thin bar

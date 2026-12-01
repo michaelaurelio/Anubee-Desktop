@@ -519,7 +519,9 @@
       .cat-chip.cat-emulator{background:var(--cat-emulator)} .cat-chip.cat-integrity{background:var(--cat-integrity)}
       .cat-chip.cat-hook{background:var(--cat-hook)} .cat-chip.cat-custom{background:var(--cat-custom)}
       /* table tags cell: one colour dot per category (names in the cell tooltip) */
-      .cat-dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:3px; vertical-align:middle; }
+      /* 6 x 8px + 5 x 3px gaps = 63px: all six fit the 64px tags column */
+      .cat-dot { display:inline-block; width:8px; height:8px; border-radius:50%; vertical-align:middle; }
+      .cat-dot + .cat-dot { margin-left:3px; }
       .cat-dot.cat-root{background:var(--cat-root)} .cat-dot.cat-debugger{background:var(--cat-debugger)}
       .cat-dot.cat-emulator{background:var(--cat-emulator)} .cat-dot.cat-integrity{background:var(--cat-integrity)}
       .cat-dot.cat-hook{background:var(--cat-hook)} .cat-dot.cat-custom{background:var(--cat-custom)}
