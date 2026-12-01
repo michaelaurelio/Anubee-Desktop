@@ -43,7 +43,7 @@ const suggestion = z
 const tag = z
   .object({ target: z.string(), category, source: z.enum(['manual', 'heuristic']), createdAt: z.string() })
   .passthrough()
-const dismissed = z.object({ target: z.string(), category, offset: z.string().optional() })
+const dismissed = z.object({ target: z.string(), category })
 const rule = z.object({}).passthrough().describe('A RASP rule object.')
 
 const DEVICE = ' This is a device action: it prompts for confirmation on the device (the Anubee Desktop window) before it runs.'
@@ -212,13 +212,13 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'confirm_suggestion', command: 'suggest.confirm', description: 'Confirm a suggestion: mints a tag from it and saves it.',
-    inputSchema: { suggestion, offset: z.string().optional(), runId },
-    mapArgs: (i) => ({ runId: i.runId, suggestion: i.suggestion, offset: i.offset }),
+    inputSchema: { suggestion, runId },
+    mapArgs: (i) => ({ runId: i.runId, suggestion: i.suggestion }),
   },
   {
     name: 'reject_suggestion', command: 'suggest.reject', description: 'Reject (dismiss) a suggestion.',
-    inputSchema: { suggestion: z.object({ target: z.string(), category }).passthrough(), offset: z.string().optional(), runId },
-    mapArgs: (i) => ({ runId: i.runId, suggestion: i.suggestion, offset: i.offset }),
+    inputSchema: { suggestion: z.object({ target: z.string(), category }).passthrough(), runId },
+    mapArgs: (i) => ({ runId: i.runId, suggestion: i.suggestion }),
   },
   {
     name: 'rasp_rules_save', command: 'rasp.rules.save', description: 'Save a RASP rule scope (rules plus enabled overrides) at global or project level.',

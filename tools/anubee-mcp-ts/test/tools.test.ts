@@ -92,11 +92,22 @@ describe('TOOLS', () => {
       return fakeCall(t.command, t.mapArgs(input))
     }
     await run('list_events', { filter: { syscall: 'openat' }, runId: 2 })
-    await run('confirm_suggestion', { suggestion: { target: 'sys:openat', category: 'x' }, offset: '0x10' })
+    await run('confirm_suggestion', { suggestion: { target: 'sys:openat', category: 'x' } })
     await run('backtraces', { id: 7 })
     expect(calls[0]).toEqual({ command: 'graph.table', args: { filter: { syscall: 'openat' }, page: { limit: 100, offset: 0 }, runId: 2 } })
     expect(calls[1].command).toBe('suggest.confirm')
-    expect(calls[1].args).toMatchObject({ suggestion: { target: 'sys:openat' }, offset: '0x10' })
+    expect(calls[1].args).toStrictEqual({ runId: undefined, suggestion: { target: 'sys:openat', category: 'x' } })
     expect(calls[2]).toEqual({ command: 'backtraces', args: { id: 7 } })
+  })
+  it('suggestion and dismissal tools take no offset', () => {
+    for (const name of ['confirm_suggestion', 'reject_suggestion']) {
+      const t = TOOLS.find((x) => x.name === name)!
+      expect(Object.keys(t.inputSchema)).not.toContain('offset')
+      expect(t.mapArgs({ suggestion: { target: 'sys:openat', category: 'x' }, offset: '0x10' }))
+        .toStrictEqual({ runId: undefined, suggestion: { target: 'sys:openat', category: 'x' } })
+    }
+    const d = TOOLS.find((x) => x.name === 'dismissed_save')!
+    const parsed = (d.inputSchema.dismissed as any).parse([{ target: 't', category: 'root', offset: '0x10' }])
+    expect(parsed).toStrictEqual([{ target: 't', category: 'root' }])
   })
 })
