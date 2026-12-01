@@ -65,6 +65,18 @@ describe('write + path-load commands', () => {
     await store.close()
   })
 
+  it('tags.save keeps the newest copy of a duplicated (target, category)', async () => {
+    const store = new GraphStore()
+    const cmd = buildCommands(ctxFor(store))
+    await cmd['run.loadByPath']({ path: fixture() })
+    const base = { target: 'nat:libexample.so!check_su', category: 'root', source: 'manual', createdAt: 'T' }
+    const hook = { ...base, category: 'hook' }
+    await cmd['tags.save']({ runId: 1, tags: [{ ...base, note: 'old' }, hook, { ...base, note: 'new' }] as any })
+    const { tags } = await cmd['tags.load']({ runId: 1 }) as any
+    expect(tags).toEqual([hook, { ...base, note: 'new' }])
+    await store.close()
+  })
+
   it('tags.save never persists an offset from a raw (passthrough) tag', async () => {
     const store = new GraphStore()
     const cmd = buildCommands(ctxFor(store))

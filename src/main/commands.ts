@@ -127,7 +127,10 @@ export function buildCommands(ctx: CommandCtx): CommandMap {
     // ---- Tier 2: loads and writes ----
     'run.loadByPath': ({ path }: { path: string }) => loader()(path, true),
     'run.loadCompareByPath': ({ path }: { path: string }) => loader()(path, false),
-    'tags.save': ({ runId, tags }: { runId?: number; tags: Tag[] }) => persistTags(activeRun(runId), tags),
+    // A list holding two copies of one (target, category) keeps the newest, the
+    // same rule as re-tagging in the app (an MCP client may append an edit).
+    'tags.save': ({ runId, tags }: { runId?: number; tags: Tag[] }) =>
+      persistTags(activeRun(runId), tags.reduce(upsertTag, [] as Tag[])),
     'suggest.dismissed.save': ({ runId, dismissed }: { runId?: number; dismissed: Dismissed[] }) =>
       persistDismissed(activeRun(runId), dismissed),
     // Mint through the same pure helper the renderer Confirm buttons use.
