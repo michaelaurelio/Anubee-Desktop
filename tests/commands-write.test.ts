@@ -54,7 +54,7 @@ describe('write + path-load commands', () => {
     const store = new GraphStore()
     const cmd = buildCommands(ctxFor(store))
     await cmd['run.loadByPath']({ path: fixture() })
-    const s = { target: 'nat:libexample.so!check_su', category: 'root', confidence: 0.9, rationale: 'su probe', offsets: [] }
+    const s = { target: 'nat:libexample.so!check_su', category: 'root', confidence: 0.9, rationale: 'su probe' }
     await cmd['suggest.confirm']({ runId: 1, suggestion: s, offset: '0xa10' })
     const { tags } = await cmd['tags.load']({ runId: 1 }) as any
     expect(tags).toHaveLength(1)

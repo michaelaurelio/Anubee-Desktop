@@ -2,22 +2,8 @@ import type { SyscallEvent } from './events'
 import type { RaspCategory } from './project-store'
 import type { CorrelateKey, Rule, RuleField, RuleStep, RetvalCond, RetvalOp } from './rasp-rules'
 import { argNum, hexList } from './rasp-rules'
-import type { Frame } from './rasp-attribution'
-import { anchorFrame, attributionOf, correlationKey, unattributedId } from './rasp-attribution'
+import { attributionOf, correlationKey, unattributedId } from './rasp-attribution'
 import type { ModulePaths } from './module-origin'
-
-export interface ResolvedHit {
-  target: string
-  category: RaspCategory
-  confidence: number
-  rationale: string
-  offset: string        // module-relative hex, or '[unmapped]'
-}
-
-export interface OffsetHit {
-  offset: string
-  occurrences: number
-}
 
 export interface Suggestion {
   target: string
@@ -25,14 +11,11 @@ export interface Suggestion {
   confidence: number
   rationale: string
   occurrences: number   // completed sequences
-  offsets: OffsetHit[]  // distinct call sites, the expandable children
 }
 
 export interface RawHit {
   ruleId: string
-  target: string
-  frame: Frame | null   // the anchor call site (the event that opened the match); null when it has no module
-  pid: number
+  target: string        // attributed at the event that opened the match
   category: RaspCategory
   confidence: number
   rationale: string
@@ -54,8 +37,6 @@ interface PartialMatch {
   maxGap: number        // its rule's maxGap, so a sweep needs no rule lookup
   dead: boolean         // already retired; its slot in the age queue is stale
   target: string | null // null until emit() resolves it to the synthetic target
-  frame: Frame | null
-  pid: number
 }
 
 // Sweep at most once every this many push() calls so `partials` cannot grow
@@ -188,7 +169,7 @@ export class SequenceMatcher {
                 p.nextStep++
                 p.atCount = n
                 if (p.nextStep === r.steps.length) {
-                  this.emit(r, p.target, p.frame, p.pid)
+                  this.emit(r, p.target)
                   this.retire(p)
                   drop = true
                 }
@@ -205,7 +186,7 @@ export class SequenceMatcher {
                 p.left--
                 p.atCount = n
                 if (p.left === 0) {
-                  this.emit(r, p.target, p.frame, p.pid)
+                  this.emit(r, p.target)
                   this.retire(p)
                   drop = true
                 }
@@ -263,7 +244,7 @@ export class SequenceMatcher {
       const p: PartialMatch = {
         nextStep: 1, done, left: r.steps.length - 1,
         atCount: n, stream: sk, pk, maxGap: r.maxGap, dead: false,
-        target, frame: anchorFrame(e, this.paths), pid: e.pid,
+        target,
       }
       const open = this.partials.get(pk) ?? []
       open.push(p)
@@ -277,7 +258,7 @@ export class SequenceMatcher {
   private emitSingle(r: Rule, e: SyscallEvent): void {
     if (!matchOne(r.steps[0], e)) return
     const a = attributionOf(e, this.paths)
-    this.emit(r, a.kind === 'unattributed' ? null : a.id, anchorFrame(e, this.paths), e.pid)
+    this.emit(r, a.kind === 'unattributed' ? null : a.id)
   }
 
   // Remove a partial from the live accounting. Its caller drops it from its list;
@@ -331,9 +312,9 @@ export class SequenceMatcher {
 
   // The single place a null target is resolved, so RawHit.target is always an
   // id: the rule's category is only known here, not where the event was matched.
-  private emit(r: Rule, target: string | null, frame: Frame | null, pid: number): void {
+  private emit(r: Rule, target: string | null): void {
     this.hits.push({
-      ruleId: r.id, target: target ?? unattributedId(r.category), frame, pid,
+      ruleId: r.id, target: target ?? unattributedId(r.category),
       category: r.category, confidence: r.confidence, rationale: r.rationale,
     })
   }
@@ -493,10 +474,8 @@ function matchOne(m: RuleStep, e: SyscallEvent): boolean {
 // contain N in total". That distinction collapses for the synthetic
 // `rasp:unattributed:<category>` target, though: every unattributed hit on a
 // rule shares that one id for the whole run (there is no call site to key on),
-// so for it the floor genuinely does answer "did the run contain N in total" -
-// and because the frame is always null, the per-offset `[unmapped]` bucket
-// cannot split that total back out either. Hits are dropped whole, so they
-// reach neither `occurrences` nor a row's per-offset children.
+// so for it the floor genuinely does answer "did the run contain N in total".
+// Hits are dropped whole, so they never reach a row's `occurrences`.
 export function applyMinOccurrences(hits: RawHit[], rules: Rule[]): RawHit[] {
   const floor = new Map<string, number>()
   for (const r of rules) floor.set(r.id, r.minOccurrences)
@@ -513,25 +492,21 @@ export function applyMinOccurrences(hits: RawHit[], rules: Rule[]): RawHit[] {
 // Fold resolved hits into one row per (target, category). Identity includes the
 // category so a library that performs several RASP checks yields one row each,
 // instead of collapsing to the highest-confidence one and losing the others.
-export function aggregate(hits: ResolvedHit[]): Suggestion[] {
-  const rows = new Map<string, Suggestion & { byOffset: Map<string, number> }>()
+export function aggregate(hits: RawHit[]): Suggestion[] {
+  const rows = new Map<string, Suggestion>()
   for (const h of hits) {
     const key = `${h.target} ${h.category}`
     let row = rows.get(key)
     if (!row) {
       row = {
         target: h.target, category: h.category, confidence: h.confidence,
-        rationale: h.rationale, occurrences: 0, offsets: [], byOffset: new Map(),
+        rationale: h.rationale, occurrences: 0,
       }
       rows.set(key, row)
     }
     row.occurrences++
     if (h.confidence > row.confidence) row.confidence = h.confidence
     if (!row.rationale.includes(h.rationale)) row.rationale += `; ${h.rationale}`
-    row.byOffset.set(h.offset, (row.byOffset.get(h.offset) ?? 0) + 1)
   }
-  return [...rows.values()].map(({ byOffset, ...row }) => ({
-    ...row,
-    offsets: [...byOffset.entries()].map(([offset, occurrences]) => ({ offset, occurrences })),
-  }))
+  return [...rows.values()]
 }

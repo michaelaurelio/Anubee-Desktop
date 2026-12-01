@@ -172,7 +172,7 @@ describe('applyMinOccurrences', () => {
   const r = rule({ id: 'noisy', category: 'hook', minOccurrences: 3,
     steps: [{ syscalls: ['openat'], field: 'string_args', op: 'path_matches', value: 'x' }] })
   const hit = (target: string) => ({
-    ruleId: 'noisy', target, frame: null, pid: 1,
+    ruleId: 'noisy', target,
     category: 'hook' as const, confidence: 0.5, rationale: 'r',
   })
 

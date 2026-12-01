@@ -185,7 +185,6 @@ describe('heuristic suggestions', () => {
     const s = await store.suggest()
     const forNode = s.filter(x => x.target === 'nat:libsentinel.so!chk')
     expect(forNode.map(x => x.category).sort()).toEqual(['debugger', 'hook', 'root'])
-    expect(forNode.every(x => x.offsets.length > 0)).toBe(true)
     await store.close()
   })
 
@@ -282,7 +281,7 @@ describe('suggest honours minOccurrences', () => {
     await store.close()
   })
 
-  it('drops a below-floor target whole, contributing to neither another row\'s occurrences nor its offsets', async () => {
+  it('drops a below-floor target whole, contributing nothing to another row\'s occurrences', async () => {
     const btA = [{ frame: 0, addr: '0x1000', symbol: 'libc.so!__openat+0x8' },
                  { frame: 1, addr: '0x2100', symbol: 'libalpha.so!scanA+0x10' }]
     const btB = [{ frame: 0, addr: '0x1000', symbol: 'libc.so!__openat+0x8' },
@@ -307,7 +306,6 @@ describe('suggest honours minOccurrences', () => {
     expect(s).toHaveLength(1)
     expect(s[0].target).toBe('nat:libbeta.so!scanB')
     expect(s[0].occurrences).toBe(3)
-    expect(s[0].offsets.reduce((n, o) => n + o.occurrences, 0)).toBe(3)
     expect(s.some(x => x.target === 'nat:libalpha.so!scanA')).toBe(false)
     await store.close()
   })

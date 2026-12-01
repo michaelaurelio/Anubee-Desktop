@@ -78,14 +78,6 @@ describe('unordered matching', () => {
     expect(matchSequences([ordered], run(6)).hits).toHaveLength(0)
   })
 
-  it('anchors on the step the event satisfied, wherever it sits in the rule', () => {
-    // The reversed scan anchors on step 1, and the anchor frame is the call site
-    // of the event that opened the partial - not of the one that completed it.
-    const hits = matchSequences([unordered],
-      [ev(1, '/data/frida-agent.so', '0x2100'), ev(2, '/proc/self/maps', '0x2200')]).hits
-    expect(hits[0].frame).toEqual({ module: 'libsentinel.so', addr: '0x2100' })
-  })
-
   it('reports one occurrence per completed set, then reopens', () => {
     const events = [ev(1, '/proc/self/maps'), ev(2, '/data/frida-agent.so'),
                     ev(3, '/proc/self/maps'), ev(4, '/data/frida-agent.so')]

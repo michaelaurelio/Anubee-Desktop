@@ -8,7 +8,7 @@ import type { TableRow } from '@shared/table'
 import type { StackRollup } from '@shared/flame-shape'
 import { compileWhere, SequenceMatcher, aggregate, applyMinOccurrences, resolveRules, BUILTIN_RULES, type Rule, type RuleScope, type Suggestion } from '@shared/rasp-heuristics'
 import { presenceOf, type DiffRow, type MergedSlice, type MergedNode } from '@shared/diff'
-import { parseHexAddr, moduleRelative, resolveHits, baseKey, type ModuleBases, type OffsetRow } from '@shared/origins'
+import { parseHexAddr, moduleRelative, baseKey, type OffsetRow } from '@shared/origins'
 import { parseFrameSymbol } from '@shared/frame-symbol'
 import type { LibRow } from '@shared/native-lib'
 import type { ModulePaths } from '@shared/module-origin'
@@ -910,12 +910,7 @@ export class GraphStore {
     if (dropped > 0) {
       console.warn(`suggest: ${dropped} in-flight sequence matches dropped at the cap; suggestions may be incomplete`)
     }
-    return aggregate(resolveHits(applyMinOccurrences(hits, effective), this.bases(rid)))
-  }
-
-  // The run's load-base table, as plain data for the pure resolver.
-  private bases(runId: number): ModuleBases {
-    return this.modmap.get(runId) ?? new Map<string, bigint>()
+    return aggregate(applyMinOccurrences(hits, effective))
   }
 
   // The run's module load-path table, as plain data for the pure classifier.

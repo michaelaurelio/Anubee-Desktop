@@ -4,7 +4,7 @@
 // optional block refinement, and the RASP behaviour it implements. Node/edge
 // id grammar comes from graph-shape.
 
-import { coerceRules, coerceOverrides, type Rule, type Suggestion, type OffsetHit } from './rasp-heuristics'
+import { coerceRules, coerceOverrides, type Rule, type Suggestion } from './rasp-heuristics'
 
 export type RaspCategory = 'root' | 'debugger' | 'emulator' | 'integrity' | 'hook' | 'custom'
 
@@ -180,26 +180,10 @@ export function orphanedTags(tags: Tag[], orphanTargets: Set<string>): Tag[] {
   return tags.filter(t => !t.target.startsWith('rasp:') && orphanTargets.has(t.target))
 }
 
-// The Suggestions popup's read-path filter. A row drops off the list once it
-// is actioned at the symbol level: a symbol-level tag (no offset) exists, or
-// the row itself was dismissed (isDismissed with no offset - row-level).
-// Each surviving row's offsets are then pruned to the still-open call sites: an
-// offset drops once it is confirmed to a tag carrying that exact offset, or is
-// individually dismissed. A row whose every offset was pruned this way drops
-// too: every hit contributes one occurrence to exactly one offset bucket, so a
-// row whose call sites have all been actioned is by construction fully actioned.
-// Leaving it would show an open, childless row with live buttons whose Confirm
-// mints a second, symbol-level tag for a target and category already decided.
+// The Suggestions popup's read-path filter: a row drops once its
+// (target, category) is tagged or dismissed.
 export function openSuggestions(all: Suggestion[], tags: Tag[], dismissed: Dismissed[]): Suggestion[] {
-  return all
-    .filter(s =>
-      !isDismissed(dismissed, s.target, s.category) &&
-      !tags.some(t => t.target === s.target && t.category === s.category && t.offset === undefined))
-    .flatMap(s => {
-      const offsets = s.offsets.filter((o: OffsetHit) =>
-        !tags.some(t => t.target === s.target && t.category === s.category && t.offset === o.offset) &&
-        !isDismissed(dismissed, s.target, s.category, o.offset))
-      if (offsets.length === 0 && s.offsets.length > 0) return []
-      return [{ ...s, offsets }]
-    })
+  return all.filter(s =>
+    !dismissed.some(d => d.target === s.target && d.category === s.category) &&
+    !tags.some(t => t.target === s.target && t.category === s.category))
 }

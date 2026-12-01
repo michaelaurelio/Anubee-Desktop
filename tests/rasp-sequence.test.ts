@@ -166,7 +166,7 @@ describe('SequenceMatcher', () => {
     expect(hits).toHaveLength(1)
   })
 
-  it('anchors the hit on the first step frame', () => {
+  it('attributes the hit to the opening event\'s caller', () => {
     const late = [{ frame: 0, addr: '0x1000', symbol: 'libc.so!openat+0x8' },
                   { frame: 1, addr: '0x2900', symbol: 'libsentinel.so!probe+0x8' }]
     const { hits } = matchSequences([seq], [
@@ -174,7 +174,7 @@ describe('SequenceMatcher', () => {
       ev(2, 'openat', '/data/frida-agent.so', { backtrace: late }),
     ])
     expect(hits).toHaveLength(1)
-    expect(hits[0].frame).toEqual({ module: 'libsentinel.so', addr: '0x2100' })
+    expect(hits[0].target).toBe('nat:libsentinel.so!scan')
   })
 
   it('treats a one-step rule as an immediate match', () => {
@@ -285,7 +285,6 @@ describe('unattributable events', () => {
                                     undefined, { paths })
     expect(hits).toHaveLength(1)
     expect(hits[0].target).toBe('rasp:unattributed:hook')
-    expect(hits[0].frame).toBeNull()
   })
 
   it('still requires a correlation key for a multi-step rule', () => {

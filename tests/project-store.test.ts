@@ -198,60 +198,26 @@ describe('dismissal offsets', () => {
 describe('openSuggestions', () => {
   const sugg = (over: Partial<Suggestion> = {}): Suggestion => ({
     target: 'nat:libsentinel.so!chk', category: 'hook', confidence: 0.9,
-    rationale: 'maps scan', occurrences: 3,
-    offsets: [{ offset: '0x88c', occurrences: 2 }, { offset: '0xabc', occurrences: 1 }],
-    ...over,
+    rationale: 'maps scan', occurrences: 3, ...over,
   })
   const tag = (over: Partial<Tag> = {}): Tag => ({
     target: 'nat:libsentinel.so!chk', category: 'hook', source: 'heuristic',
     createdAt: '2026-07-06T00:00:00.000Z', ...over,
   })
 
-  it('a confirmed call-site tag removes only that child', () => {
-    const [s] = openSuggestions([sugg()], [tag({ offset: '0x88c' })], [])
-    expect(s.offsets.map(o => o.offset)).toEqual(['0xabc'])
+  it('a tag on (target, category) removes the row', () => {
+    expect(openSuggestions([sugg()], [tag({ category: 'hook' })], [])).toEqual([])
   })
 
-  it('a call-site dismissal removes only that child', () => {
-    const [s] = openSuggestions([sugg()], [], [{ target: sugg().target, category: 'hook', offset: '0x88c' }])
-    expect(s.offsets.map(o => o.offset)).toEqual(['0xabc'])
+  it('a tag in another category keeps the row', () => {
+    expect(openSuggestions([sugg()], [tag({ category: 'root' })], [])).toHaveLength(1)
   })
 
-  it('a row-level dismissal still removes the whole row', () => {
+  it('a dismissal on (target, category) removes the row', () => {
     expect(openSuggestions([sugg()], [], [{ target: sugg().target, category: 'hook' }])).toEqual([])
   })
 
-  it('a row whose only child is confirmed disappears', () => {
-    const one = sugg({ occurrences: 2, offsets: [{ offset: '0x88c', occurrences: 2 }] })
-    expect(openSuggestions([one], [tag({ offset: '0x88c' })], [])).toEqual([])
-  })
-
-  it('a row whose only child is dismissed disappears', () => {
-    const one = sugg({ occurrences: 2, offsets: [{ offset: '0x88c', occurrences: 2 }] })
-    expect(openSuggestions([one], [], [{ target: one.target, category: 'hook', offset: '0x88c' }])).toEqual([])
-  })
-
-  it('a row with one of two children actioned still renders, with the survivor', () => {
-    const open = openSuggestions([sugg()], [tag({ offset: '0x88c' })], [])
-    expect(open).toHaveLength(1)
-    expect(open[0].offsets.map(o => o.offset)).toEqual(['0xabc'])
-  })
-
-  it('a row with every child actioned disappears', () => {
-    expect(openSuggestions([sugg()], [tag({ offset: '0x88c' }), tag({ offset: '0xabc' })], [])).toEqual([])
-  })
-
-  it('a symbol-level tag still removes the whole row', () => {
-    expect(openSuggestions([sugg()], [tag()], [])).toEqual([])
-  })
-
-  it('a row that never had call sites is untouched by offset pruning', () => {
-    const bare = sugg({ offsets: [] })
-    expect(openSuggestions([bare], [], [])).toEqual([bare])
-  })
-
-  it('a child whose offset was not actioned still renders', () => {
-    const [s] = openSuggestions([sugg()], [tag({ offset: '0x88c' })], [])
-    expect(s.offsets.map(o => o.offset)).toContain('0xabc')
+  it('an untouched row is returned unchanged', () => {
+    expect(openSuggestions([sugg()], [], [])).toEqual([sugg()])
   })
 })

@@ -4,7 +4,7 @@ import type { Suggestion } from '@shared/rasp-heuristics'
 import type { Tag, RaspCategory } from '@shared/project-store'
 
 const sug = (target: string, category: Suggestion['category']): Suggestion =>
-  ({ target, category, confidence: 0.8, rationale: 'x', occurrences: 1, offsets: [] })
+  ({ target, category, confidence: 0.8, rationale: 'x', occurrences: 1 })
 const tag = (target: string, category: Tag['category']): Tag =>
   ({ target, category, source: 'manual', createdAt: '2026-07-08T00:00:00Z' })
 
@@ -28,14 +28,14 @@ describe('raspNodeStates', () => {
   })
   it('picks the highest-confidence suggestion when a node has several', () => {
     const s = (category: RaspCategory, confidence: number) =>
-      ({ target: 'n', category, confidence, rationale: 'r', occurrences: 1, offsets: [] })
+      ({ target: 'n', category, confidence, rationale: 'r', occurrences: 1 })
     const m = raspNodeStates([s('hook', 0.4), s('root', 0.85)], [])
     expect(m.get('n')).toEqual({ category: 'root', state: 'suggested' })
   })
   it('never seeds the graph-colouring map with a synthetic target', () => {
     const m = raspNodeStates([
-      { target: 'rasp:unattributed:root', category: 'root', confidence: 0.9, rationale: 'r', occurrences: 3, offsets: [] },
-      { target: 'nat:libsentinel.so!chk', category: 'hook', confidence: 0.8, rationale: 'r', occurrences: 1, offsets: [] },
+      { target: 'rasp:unattributed:root', category: 'root', confidence: 0.9, rationale: 'r', occurrences: 3 },
+      { target: 'nat:libsentinel.so!chk', category: 'hook', confidence: 0.8, rationale: 'r', occurrences: 1 },
     ], [])
     expect(m.has('rasp:unattributed:root')).toBe(false)
     expect(m.get('nat:libsentinel.so!chk')).toEqual({ category: 'hook', state: 'suggested' })

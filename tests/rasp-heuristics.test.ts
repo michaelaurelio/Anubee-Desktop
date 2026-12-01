@@ -114,7 +114,6 @@ describe('target attribution', () => {
       string_args: { '1': '/proc/self/maps' }, backtrace: platform }])
     expect(hits).toHaveLength(1)
     expect(hits[0].target).toBe('rasp:unattributed:hook')
-    expect(hits[0].frame).toBeNull()
   })
   it('attributes to the app library when one is present', () => {
     const { hits } = matchSequences(rules, [{ ...base, syscall: 'openat',

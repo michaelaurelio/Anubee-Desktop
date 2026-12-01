@@ -142,32 +142,6 @@ export function renderSuggestions(
 
     row.append(info, btns)
 
-    // Call sites for this behaviour. Confirming a child tags that block only;
-    // confirming the row above tags the whole symbol.
-    for (const o of s.offsets) {
-      const child = document.createElement('div')
-      child.className = 'sug-offset'
-      const label = document.createElement('span')
-      label.className = 'sug-offset-label'
-      label.textContent = `${o.offset} · ${o.occurrences}x`
-      const cbtns = document.createElement('div')
-      cbtns.className = 'sug-btns'
-      const cconfirm = document.createElement('button')
-      cconfirm.className = 'btn sug-confirm'
-      cconfirm.textContent = 'Confirm'
-      cconfirm.onclick = () => {
-        onConfirm(suggestionToTag(s, new Date().toISOString(), o.offset))
-        child.remove()
-      }
-      const creject = document.createElement('button')
-      creject.className = 'btn sug-reject'
-      creject.textContent = 'Reject'
-      creject.onclick = () => { onReject(s, o.offset); child.remove() }
-      cbtns.append(cconfirm, creject)
-      child.append(label, cbtns)
-      row.appendChild(child)
-    }
-
     host.appendChild(row)
   }
   setCount()
