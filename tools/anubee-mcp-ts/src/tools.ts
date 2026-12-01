@@ -43,7 +43,9 @@ const suggestion = z
 const tag = z
   .object({ target: z.string(), category, source: z.enum(['manual', 'heuristic']), createdAt: z.string() })
   .passthrough()
-const dismissed = z.object({ target: z.string(), category })
+// Strict: a stale client sending a call-site `offset` gets an error rather than
+// having its rejection silently widened to the whole suggestion row.
+const dismissed = z.object({ target: z.string(), category }).strict()
 const rule = z.object({}).passthrough().describe('A RASP rule object.')
 
 const DEVICE = ' This is a device action: it prompts for confirmation on the device (the Anubee Desktop window) before it runs.'

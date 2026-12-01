@@ -106,8 +106,10 @@ describe('TOOLS', () => {
       expect(t.mapArgs({ suggestion: { target: 'sys:openat', category: 'x' }, offset: '0x10' }))
         .toStrictEqual({ runId: undefined, suggestion: { target: 'sys:openat', category: 'x' } })
     }
-    const d = TOOLS.find((x) => x.name === 'dismissed_save')!
-    const parsed = (d.inputSchema.dismissed as any).parse([{ target: 't', category: 'root', offset: '0x10' }])
-    expect(parsed).toStrictEqual([{ target: 't', category: 'root' }])
+  })
+  it('dismissed_save rejects a stale call-site dismissal instead of widening it', () => {
+    const schema = TOOLS.find((x) => x.name === 'dismissed_save')!.inputSchema.dismissed as any
+    expect(schema.safeParse([{ target: 't', category: 'root', offset: '0x10' }]).success).toBe(false)
+    expect(schema.parse([{ target: 't', category: 'root' }])).toStrictEqual([{ target: 't', category: 'root' }])
   })
 })
