@@ -22,3 +22,8 @@ export const viewAfterLoad = (current: AppView): AppView => (current === 'run' ?
 // Views that hide the record table (and the filter bar): the Search popup cannot
 // jump a row the user cannot see, so Ctrl+F stays out of them.
 export const hidesTable = (v: AppView): boolean => v === 'libs' || v === 'run'
+
+// The detail panel belongs to the table's workspace: an open panel stays hidden
+// in a view that hides the table, and returns with it, since leaving the view
+// was not a close.
+export const sideShown = (open: boolean, v: AppView): boolean => open && !hidesTable(v)

@@ -53,7 +53,7 @@ import { showModal, closeModal, isModalOpen } from './modal'
 import { initLoadingUi, ingest, graph, errorToast } from './loading-ui'
 import { createRunView } from './run-view'
 import { reportOpenError, guardOpen } from './open-error'
-import { wireModRun, viewAfterLoad, hidesTable, type AppView } from './mod-run-wire'
+import { wireModRun, viewAfterLoad, hidesTable, sideShown, type AppView } from './mod-run-wire'
 import { renderLogModal } from './log-view'
 import { logAppend } from './log-store'
 import { runLogged } from './run-logged'
@@ -234,9 +234,19 @@ function showTablePanel(visible: boolean): void {
   document.getElementById('tab-left')?.classList.toggle('hidden', !visible)
 }
 
+// Whether the detail panel is open; whether it is on screen also depends on the
+// view (sideShown), so showView re-applies it on every switch.
+let sideOpen = false
+
 function showSide(visible: boolean): void {
-  document.getElementById('side')?.classList.toggle('hidden', !visible)
-  document.getElementById('side-resize')?.classList.toggle('hidden', !visible)
+  sideOpen = visible
+  applySide()
+}
+
+function applySide(): void {
+  const shown = sideShown(sideOpen, currentView)
+  document.getElementById('side')?.classList.toggle('hidden', !shown)
+  document.getElementById('side-resize')?.classList.toggle('hidden', !shown)
 }
 
 // #banner is a quiet top-right chip shared by the graph-truncation warning
@@ -473,6 +483,7 @@ function showView(view: AppView): void {
   document.getElementById('cmdbar')?.classList.toggle('hidden', sideless)
   document.getElementById('main')?.classList.toggle('no-cmdbar', sideless)
   showTablePanel(!sideless && activeRunId !== undefined)
+  applySide()
   // A mod run opened with Ctrl+O switches here without a closeModal(); the popup
   // must not stay up to jump a table the view just hid.
   if (sideless) closeSearchPopup()

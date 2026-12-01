@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { wireModRun, viewAfterLoad, hidesTable } from '../src/renderer/mod-run-wire'
+import { wireModRun, viewAfterLoad, hidesTable, sideShown } from '../src/renderer/mod-run-wire'
 
 function bridge() {
   const h: { loaded?: (p: unknown) => void; error?: (m: string) => void } = {}
@@ -37,4 +37,10 @@ describe('viewAfterLoad', () => {
 describe('hidesTable', () => {
   it.each(['libs', 'run'] as const)('%s hides the record table', v => expect(hidesTable(v)).toBe(true))
   it.each(['graph', 'flame'] as const)('%s shows the record table', v => expect(hidesTable(v)).toBe(false))
+})
+
+describe('sideShown', () => {
+  it.each(['libs', 'run'] as const)('hides an open detail panel in %s', v => expect(sideShown(true, v)).toBe(false))
+  it.each(['graph', 'flame'] as const)('shows an open detail panel in %s', v => expect(sideShown(true, v)).toBe(true))
+  it.each(['graph', 'flame', 'libs', 'run'] as const)('keeps a closed detail panel closed in %s', v => expect(sideShown(false, v)).toBe(false))
 })
