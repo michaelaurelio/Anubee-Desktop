@@ -15,7 +15,7 @@ import { badgeText, renderTagEditor, applyTagChange } from './tag-view'
 import { applyHighlight, clearHighlight } from './graph-highlight'
 import { showOffsetPopup, closeOffsetPopup, type NodeBox } from './offset-popup'
 import { showNodeMenu, closeNodeMenu, showTagPopup, closeTagPopup } from './node-menu'
-import { renderSuggestions, renderSuggestionsLoading } from './suggestions-view'
+import { renderSuggestions, renderSuggestionsLoading, renderSuggestionsNoRun } from './suggestions-view'
 import { renderOrphans } from './orphans-view'
 import { renderRules } from './rules-view'
 import { renderMcpPanel } from './mcp-view'
@@ -374,7 +374,7 @@ function wireColGrips(scroll: HTMLElement): void {
 // each surviving row's call sites the same way, so an actioned child does not
 // reappear under a row that is still open.
 async function renderSuggestionsInto(host: HTMLElement): Promise<void> {
-  if (activeRunId === undefined) return
+  if (activeRunId === undefined) { renderSuggestionsNoRun(host); return }
   // Paint placeholders before awaiting the scan: suggest() re-scores the whole
   // run, so on a large capture the panel would otherwise sit blank long enough
   // to look like it found nothing. Confirm / Reject do not come back through

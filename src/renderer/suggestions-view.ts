@@ -71,6 +71,16 @@ export function renderSuggestionsLoading(host: HTMLElement): void {
   host.appendChild(note)
 }
 
+// Painted when the popup opens with no run loaded. Suggestions are scored per
+// run, so there is nothing to fetch; without this the modal body sits blank.
+export function renderSuggestionsNoRun(host: HTMLElement): void {
+  host.innerHTML = ''
+  const empty = document.createElement('div')
+  empty.className = 'sug-empty'
+  empty.textContent = 'Please load a run first.'
+  host.appendChild(empty)
+}
+
 // Render the suggestions list into the popup. Each row: category chip, target,
 // confidence + rationale, and Confirm / Reject buttons. Confirm persists a tag,
 // Reject records a dismissal; either removes the row and updates the count.

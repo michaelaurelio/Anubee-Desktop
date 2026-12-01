@@ -1,9 +1,18 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
-import { suggestionToTag, renderSuggestions, renderSuggestionsLoading } from '../src/renderer/suggestions-view'
+import { suggestionToTag, renderSuggestions, renderSuggestionsLoading, renderSuggestionsNoRun } from '../src/renderer/suggestions-view'
 import type { Tag } from '@shared/project-store'
 
 describe('suggestions-view', () => {
+  it('asks for a run to be loaded when none is', () => {
+    const host = document.createElement('div')
+    host.textContent = 'stale'
+    renderSuggestionsNoRun(host)
+    expect(host.querySelector('.sug-empty')?.textContent).toBe('Please load a run first.')
+    expect(host.querySelectorAll('.sug-row')).toHaveLength(0)
+    expect(host.textContent).not.toContain('stale')
+  })
+
   it('mints a heuristic tag carrying confidence and rationale', () => {
     const s = { target: 'sys:ptrace', category: 'debugger' as const, confidence: 0.9,
       rationale: 'TRACEME', occurrences: 3, offsets: [] }
