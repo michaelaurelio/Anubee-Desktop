@@ -1680,7 +1680,7 @@ label-backing conflicts. The layout respects label width via ELK's `width:
   graph-shape identity change to support true per-offset navigation.
 - Cross-selection bolding (select an offset → bold all the syscalls it reaches
   across the graph).
-- Session-MCP `origins(syscall | tag)` query for programmatic offset inspection.
+- Session-MCP `origins(syscall)` query for programmatic offset inspection (tags carry no offset).
 - "Open in ghidra" staging to launch ghidra with the module and offset pre-loaded.
 
 ## UI/UX round 2
