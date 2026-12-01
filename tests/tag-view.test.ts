@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { badgeText, newManualTag } from '../src/renderer/tag-view'
+import { badgeText, newManualTag, orderCategories } from '../src/renderer/tag-view'
 import type { Tag } from '../src/shared/project-store'
 
 const tag = (over: Partial<Tag> = {}): Tag => ({
@@ -27,5 +27,14 @@ describe('tag-view helpers', () => {
       target: 'nat:libexample.so!check_su', category: 'debugger',
       offset: 'libexample.so+0x10', source: 'manual', createdAt: 'T',
     })
+  })
+  it('orderCategories returns known categories deduped in fixed order', () => {
+    expect(orderCategories(['hook', 'root', 'hook'])).toEqual(['root', 'hook'])
+    expect(orderCategories(['custom', 'integrity', 'debugger', 'emulator']))
+      .toEqual(['debugger', 'emulator', 'integrity', 'custom'])
+  })
+  it('orderCategories drops unknown names', () => {
+    expect(orderCategories(['RASP', 'root', '<img>'])).toEqual(['root'])
+    expect(orderCategories([])).toEqual([])
   })
 })

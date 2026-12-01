@@ -328,10 +328,12 @@ regardless of how many lines a cell's content stacks internally.
     attribute, so hovering a truncated leaf reveals the untruncated
     `module!symbol+0x...` or fully-qualified Java method.
 
-- **Tag chips.** The `tags` column renders each RASP tag on the row's innermost
-  native frame as its own small rounded **chip**, colored by category
-  (`chip cat-root|hook|debugger|emulator|integrity|custom`) rather than a plain
-  comma-separated badge string. Tags still key on the row's `topNative` frame
+- **Tag dots.** The `tags` column renders each RASP tag category on the row's
+  innermost native frame as its own small **colour dot**
+  (`cat-dot cat-root|debugger|emulator|integrity|hook|custom`), always in that
+  fixed order, with the category names in the cell's tooltip. All six fit in
+  the 64px column, so a row with several tags never hides any of them (full
+  chips used to clip after the first). Tags still key on the row's `topNative` frame
   only (offset dropped) - see the existing known-drawback entry in `BACKLOG.md`.
 
 - **Funcs duration bar + red negative retval.** The funcs `elapsed` column

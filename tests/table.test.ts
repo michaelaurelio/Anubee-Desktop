@@ -30,9 +30,9 @@ describe('renderTable', () => {
   })
 
   it('args + tags cells render, and each row carries data-row-id', () => {
-    renderTable([row], ['arg', 'tags'], () => {}, () => 'RASP')
+    renderTable([row], ['arg', 'tags'], () => {}, () => '')
     const tds = [...document.querySelectorAll('#table td')].map(td => td.textContent)
-    expect(tds).toEqual(['/data/app/base.apk', 'RASP'])
+    expect(tds).toEqual(['/data/app/base.apk', ''])
     expect(document.querySelector('#table tr[data-row-id="9"]')).not.toBeNull()
   })
 
@@ -105,16 +105,22 @@ describe('funcs numeric cells', () => {
   })
 })
 
-describe('tag chips', () => {
-  it('renders each tag as a chip element, not comma text', () => {
-    // Real badgeText() output is bracketed, e.g. "[root,hook]" - feed that shape
-    // so a regression to naive comma-splitting (which would leave "[root" /
-    // "hook]" and produce classes that match no CSS rule) is caught here.
-    renderTable([row], ['tags'], () => {}, () => '[root,hook]')
-    const chips = [...document.querySelectorAll('#table td.col-tags .cat-chip')]
-    expect(chips.length).toBe(2)
-    expect(chips.map(c => c.textContent)).toEqual(['ROOT', 'HOOK'])
-    expect(chips[0].classList.contains('cat-root')).toBe(true)
-    expect(chips[1].classList.contains('cat-hook')).toBe(true)
+describe('tag dots', () => {
+  const dotCats = () => [...document.querySelectorAll('#table td.col-tags .cat-dot')]
+    .map(d => [...d.classList].find(c => c !== 'cat-dot'))
+  it('renders one dot per category in fixed order, names in the cell title', () => {
+    renderTable([row], ['tags'], () => {}, () => '[hook,debugger,integrity]')
+    const td = document.querySelector('#table td.col-tags')!
+    expect(dotCats()).toEqual(['cat-debugger', 'cat-integrity', 'cat-hook'])
+    expect(td.getAttribute('title')).toBe('debugger, integrity, hook')
+    expect(td.textContent).toBe('')
+  })
+  it('ignores unknown categories and leaves an untagged cell bare', () => {
+    renderTable([row], ['tags'], () => {}, () => '[RASP,root,<img>]')
+    expect(dotCats()).toEqual(['cat-root'])
+    renderTable([row], ['tags'], () => {}, () => '')
+    const td = document.querySelector('#table td.col-tags')!
+    expect(dotCats()).toEqual([])
+    expect(td.hasAttribute('title')).toBe(false)
   })
 })

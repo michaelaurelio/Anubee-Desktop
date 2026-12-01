@@ -1,6 +1,7 @@
 import type { TableRow } from '@shared/table'
 import { ALL_COLUMNS, type ColumnKey } from './columns'
 import { javaLeaf, nativeLeaf, formatDuration } from './call-site'
+import { orderCategories } from './tag-view'
 
 const LABEL = Object.fromEntries(ALL_COLUMNS.map(c => [c.key, c.label])) as Record<ColumnKey, string>
 
@@ -34,12 +35,17 @@ function renderCallSite(td: HTMLElement, r: TableRow): void {
   }
 }
 
+// One colour dot per tagged category, in the fixed category order, so a row
+// with several tags shows them all inside the narrow tags column. The names go
+// in the cell's tooltip.
 function renderTags(td: HTMLElement, badge: string): void {
-  if (!badge) return
-  for (const t of badge.replace(/[[\]]/g, '').split(',').map(s => s.trim()).filter(Boolean)) {
-    const chip = span(`cat-chip cat-${t}`, t.toUpperCase())
-    td.appendChild(chip)
+  const cats = orderCategories(badge.replace(/[[\]]/g, '').split(',').map(s => s.trim()))
+  for (const c of cats) {
+    const dot = document.createElement('span')
+    dot.className = `cat-dot cat-${c}`
+    td.appendChild(dot)
   }
+  if (cats.length) td.title = cats.join(', ')
 }
 
 function renderElapsed(td: HTMLElement, r: TableRow, max: number): void {

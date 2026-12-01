@@ -1,4 +1,4 @@
-import type { Tag, RaspCategory } from '@shared/project-store'
+import { CATEGORIES as ALL_CATEGORIES, type Tag, type RaspCategory } from '@shared/project-store'
 
 const CATEGORIES: RaspCategory[] = ['root', 'debugger', 'emulator', 'integrity', 'hook', 'custom']
 
@@ -8,6 +8,13 @@ export function badgeText(tags: Tag[]): string {
   const seen: RaspCategory[] = []
   for (const t of tags) if (!seen.includes(t.category)) seen.push(t.category)
   return seen.length ? `[${seen.join(',')}]` : ''
+}
+
+// Known categories from `names`, deduped, in the fixed CATEGORIES order (root,
+// debugger, emulator, integrity, hook, custom). Unknown names are dropped, so a
+// stray string can never become a CSS class.
+export function orderCategories(names: string[]): RaspCategory[] {
+  return ALL_CATEGORIES.filter(c => names.includes(c))
 }
 
 // Build a manual tag; drop an empty note/offset so the sidecar stays clean.
