@@ -69,6 +69,22 @@ export function newManualTag(
   return t
 }
 
+// Apply a change to the tag list and persist it; if the save fails, put the old
+// list back and rethrow, so a failed save never leaves a tag that is shown but
+// not stored (and the table/graph, which only refresh on success, stay in step).
+export async function applyTagChange(
+  get: () => Tag[], set: (tags: Tag[]) => void, change: (tags: Tag[]) => Tag[], persist: () => Promise<void>,
+): Promise<void> {
+  const prev = get()
+  set(change(prev))
+  try {
+    await persist()
+  } catch (e) {
+    set(prev)
+    throw e
+  }
+}
+
 export interface TagEditorOpts {
   target: string
   getTags: () => Tag[]   // this target's tags, re-read on every render

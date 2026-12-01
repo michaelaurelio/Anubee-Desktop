@@ -11,7 +11,7 @@ import { currentFilter, currentFilterText, wireFilterControls, setTagResolver } 
 import { buildViewSnapshot } from './view-snapshot'
 import { resolveTagTargets } from '@shared/tag-targets'
 import { showNodeInspector, showRecordDetail, showFuncsNodeInspector, showFuncsRecordDetail, type InspectorPage } from './inspector'
-import { badgeText, renderTagEditor } from './tag-view'
+import { badgeText, renderTagEditor, applyTagChange } from './tag-view'
 import { applyHighlight, clearHighlight } from './graph-highlight'
 import { showOffsetPopup, closeOffsetPopup, type NodeBox } from './offset-popup'
 import { showNodeMenu, closeNodeMenu, showTagPopup, closeTagPopup } from './node-menu'
@@ -618,8 +618,14 @@ cy.on('cxttap', 'node', evt => {
       tagHost: h => renderTagEditor(h, {
         target: nodeId,
         getTags: () => tagsByTarget(tags, nodeId),
-        onAdd: async tag => { tags = upsertTag(tags, tag); await persistTags(); void refreshTable(); redrawBadges(); void recolorRasp() },
-        onRemove: async (t, off, cat) => { tags = removeTag(tags, t, off, cat); await persistTags(); void refreshTable(); redrawBadges(); void recolorRasp() },
+        onAdd: async tag => {
+          await applyTagChange(() => tags, t => { tags = t }, t => upsertTag(t, tag), persistTags)
+          void refreshTable(); redrawBadges(); void recolorRasp()
+        },
+        onRemove: async (target, off, cat) => {
+          await applyTagChange(() => tags, t => { tags = t }, t => removeTag(t, target, off, cat), persistTags)
+          void refreshTable(); redrawBadges(); void recolorRasp()
+        },
         onClose: closeTagPopup,
       }),
     }),

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   badgeText, newManualTag, orderCategories, popupHeader, wholeNodeCategories, firstFreeCategory, tagMeta, sourceLabel,
+  applyTagChange,
 } from '../src/renderer/tag-view'
 import { CATEGORIES, type Tag, type RaspCategory } from '../src/shared/project-store'
 
@@ -73,5 +74,20 @@ describe('tag popup helpers', () => {
     expect(sourceLabel(tag())).toBe('manual')
     expect(sourceLabel(tag({ source: 'heuristic', confidence: 0.8234 }))).toBe('heuristic 0.82')
     expect(sourceLabel(tag({ source: 'heuristic' }))).toBe('heuristic')
+  })
+})
+
+describe('applyTagChange', () => {
+  it('keeps the change when the save succeeds', async () => {
+    let tags: Tag[] = [tag()]
+    await applyTagChange(() => tags, t => { tags = t }, t => [...t, tag({ category: 'hook' })], async () => {})
+    expect(tags.map(t => t.category)).toEqual(['root', 'hook'])
+  })
+  it('rolls the change back and rethrows when the save fails', async () => {
+    let tags: Tag[] = [tag()]
+    const p = applyTagChange(() => tags, t => { tags = t }, t => [...t, tag({ category: 'hook' })],
+      async () => { throw new Error('disk full') })
+    await expect(p).rejects.toThrow('disk full')
+    expect(tags.map(t => t.category)).toEqual(['root'])
   })
 })

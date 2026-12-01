@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { renderTagEditor, type TagEditorOpts } from '../src/renderer/tag-view'
+import { renderTagEditor, applyTagChange, type TagEditorOpts } from '../src/renderer/tag-view'
 import { CATEGORIES, type Tag } from '../src/shared/project-store'
 
 const TARGET = 'nat:base.apk -> libexample.so'
@@ -100,6 +100,25 @@ describe('renderTagEditor', () => {
     q<HTMLButtonElement>('.te-add-btn').click()
     await flush()
     expect(note().value).toBe('keep me')
+    expect(q<HTMLButtonElement>('.te-add-btn').disabled).toBe(false)
+  })
+
+  it('a failed save wired like main.ts leaves no ghost row and retries the same category', async () => {
+    let store: Tag[] = TWO()
+    const persist = vi.fn(async () => { throw new Error('disk full') })
+    const { q, qa, pill, note, enter, opts } = setup([], {
+      getTags: () => store,
+      onAdd: vi.fn((t: Tag) => applyTagChange(() => store, x => { store = x }, x => [...x, t], persist)),
+    })
+    note().value = 'ptrace self-attach'
+    enter()
+    await flush()
+    expect(qa('.te-row')).toHaveLength(2)
+    expect(pill('debugger').classList.contains('on')).toBe(true)
+    expect(note().value).toBe('ptrace self-attach')
+    enter()
+    await flush()
+    expect((opts.onAdd as ReturnType<typeof vi.fn>).mock.calls.map(c => (c[0] as Tag).category)).toEqual(['debugger', 'debugger'])
     expect(q<HTMLButtonElement>('.te-add-btn').disabled).toBe(false)
   })
 
