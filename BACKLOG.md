@@ -189,9 +189,9 @@ pre-tagging" and "RASP rule-authoring UI" sections.
   correlation keys (e.g. `symbol+tid` on a very high-thread-churn capture)
   makes it measurably large.
   Record alongside it that **`SequenceMatcher.hits` is unbounded too**: it grows
-  O(matched candidates) for the life of a `suggest()` run, and at peak three
-  same-length arrays are live at once (`finish()`'s defensive copy, the
-  `ResolvedHit[]` `resolveHits` maps out of it, and `aggregate`'s input). Judged
+  O(matched candidates) for the life of a `suggest()` run, and at peak two
+  same-length arrays are live at once (`finish()`'s defensive copy and
+  `applyMinOccurrences`'s filtered copy that `aggregate` reads). Judged
   acceptable because it is bounded by how much a run *matches*, not by run size -
   a capture with millions of events but few RASP behaviours costs nothing here.
   Revisit together with `counts` if a broad user rule library ever matches a
@@ -210,13 +210,6 @@ pre-tagging" and "RASP rule-authoring UI" sections.
   `evictOldest` always finds a victim once the cap is reached, so the counter is
   accurate in practice - but the two branches mean different things and a
   `cap: 0` matcher would report drops for partials it never held.
-- **No test asserts a RESOLVED call-site offset end to end.** The integration
-  test asserts `offsets.length > 0`, which also passes when resolution falls back
-  to `[unmapped]`, so the byte-identity between a heuristic offset and the node
-  inspector's offset popup - the thing tag identity `(target, offset, category)`
-  depends on - is unguarded. Closing it needs a `lib`-bearing fixture and an
-  assertion that `suggest().offsets[0].offset === nodeOffsets()[0].offset` for
-  the same target.
 - **`previewRule` is an unpaged full scan of its rule's candidate set, and it
   compiles only that one rule.** Both differ from `suggest`: the scan is
   unbounded in rows (acceptable while a draft rule's prefilter is narrow, not if
@@ -248,14 +241,8 @@ pre-tagging" and "RASP rule-authoring UI" sections.
   explains. With per-`(target, category)` suggestion rows this is now the normal
   case, not an edge case: confirming root, debugger and hook on one symbol
   exports three lines each claiming the same total. Fix needs the export to
-  carry the suggestion's own `occurrences` (or the offset child's) through to
+  carry the suggestion's own `occurrences` through to
   the `Finding` instead of counting representative events.
-- **On a capture with no `lib` records every suggestion's only call-site child
-  is `[unmapped]`,** which duplicates its parent row exactly and whose Confirm
-  writes a literal `offset: "[unmapped]"` into the sidecar - a tag identity that
-  refines nothing but is not equal to the symbol-level one. Consider suppressing
-  the children when `[unmapped]` is the only offset, so such a run shows the
-  plain row it used to.
 - **Pre-existing UI glitch, unrelated to this work but worth recording:** the
   `root-paths` built-in's rule-list meta line (confidence + syscalls, e.g.
   `85% · openat,access,newfstatat,faccessat`) wraps awkwardly onto its own

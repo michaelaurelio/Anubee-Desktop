@@ -487,35 +487,34 @@ DuckDB instance.
 
 ### RASP semantic tagging
 
-An analyst marks a graph node (or a specific offset inside it) with what RASP
-behavior it implements. A tag (`src/shared/project-store.ts`, type `Tag`) has:
+An analyst marks a graph node with what RASP behavior it implements. A tag
+(`src/shared/project-store.ts`, type `Tag`) has:
 
 - `target` - a graph node id: `nat:<mod>!<sym>` (native symbol), `java:<method>`,
   `sys:<name>` (syscall), or `edge:<src>=><target>`.
-- `offset` (optional) - a block-level refinement: a bare module-relative offset,
-  e.g. `0x1234` (or `[unmapped]` when the call site could not be resolved),
-  chosen from a concrete backtrace frame in the node inspector when a symbol
-  covers more than one basic block. It is deliberately *not* module-qualified,
-  so a heuristic-confirmed offset and one authored from the offset popup are
-  byte-identical and share one tag identity. Anything rendering an offset for a
-  human (the findings export) has to pair it with the target to name the
-  library and symbol.
 - `category` - one of `root | debugger | emulator | integrity | hook | custom`.
+- `note` (optional) - free text.
 - `source` - `manual` (analyst-authored) or `heuristic` (confirmed from a
   suggestion, see below), plus `confidence`/`rationale` when heuristic-sourced.
+
+A tag carries no call-site offset: the concrete instruction offset for an event
+is read from that event's backtrace in the record detail.
 
 Tags persist to a sidecar file next to the loaded run, `<run>.anubee-desktop.json`
 (`src/main/sidecar.ts`), so tagging survives across sessions without mutating
 the trace itself. `project-store.ts` is pure (parse/validate/serialize/upsert -
 no filesystem access); main reads and writes the file. A malformed sidecar
 entry is dropped with a reported error rather than failing the whole load.
-Identity for upsert/remove is `(target, offset, category)` - retagging the
-same target at the same offset with the same category replaces, not
-duplicates. `category` is part of identity because a single node can
-implement several RASP behaviours at once (e.g. one obfuscated block that both
-checks for a debugger and scans for hooks), and the same symbol can implement
-different behaviours at different call sites - so a target/offset pair alone
-is not enough to say which behaviour a tag is naming. The renderer exposes a tag editor in
+Identity for upsert/remove is `(target, category)` - retagging the same target
+with the same category replaces, not duplicates. `category` is part of
+identity because a single node can implement several RASP behaviours at once
+(e.g. one obfuscated block that both checks for a debugger and scans for
+hooks). Sidecars written while tags and dismissals still carried a call-site
+`offset` load cleanly: the offset is ignored, duplicate tags for one
+`(target, category)` collapse to one (the tag that had no offset wins, else the
+first; order of first appearance is kept), call-site dismissals are dropped,
+and none of this is reported as an error. The cleaned list is written back on
+the next save, and a save never writes an `offset`. The renderer exposes a tag editor in
 the node inspector and shows tag badges on graph nodes plus a tag column in the
 master table (`src/renderer/tag-view.ts`, `inspector.ts`).
 
@@ -649,31 +648,20 @@ dismissible, renders in prose ("unattributed root checks (caller truncated)"),
 has **no graph node** so it never seeds graph colouring, and is never reported
 as an orphaned tag - it is orphaned by construction, not by a broken re-ingest.
 
-Resolved hits
-(`resolveHits` in `src/shared/origins.ts`) are aggregated per **(target,
-category)** pair (`aggregate()`: sums occurrences, keeps the highest-confidence
-rationale, and folds each distinct call-site offset into a per-offset count)
-into `Suggestion` rows and surfaced in a **Suggestions popup** opened from the
-rail's Suggestions button (`src/renderer/suggestions-view.ts`); the right side
-panel stays details-only. Each row is `(target, category)` with its call-site
-offsets listed as expandable children. A suggestion is never turned into a tag
-automatically:
-
-- **row-level** Confirm/Reject acts on the whole `(target, category)` row -
-  Confirm mints a `source: 'heuristic'` tag with no offset (covers every call
-  site), Reject persists a row-level dismissal in the sidecar `dismissed` list.
-- **call-site-level** Confirm/Reject acts on one offset child - Confirm mints a
-  tag carrying that exact offset, Reject dismisses just that offset - so an
-  analyst can accept one call site's finding while leaving siblings open.
-
-Either action removes the acted-on row/child from the popup.
+Hits are aggregated per **(target, category)** pair (`aggregate()`: sums
+occurrences, keeps the highest-confidence rationale) into `Suggestion` rows and
+surfaced in a **Suggestions popup** opened from the rail's Suggestions button
+(`src/renderer/suggestions-view.ts`); the right side panel stays details-only.
+Each row is one `(target, category)`. A suggestion is never turned into a tag
+automatically: Confirm mints a `source: 'heuristic'` tag, Reject persists a
+dismissal in the sidecar `dismissed` list, and either removes the row from the
+popup. A row stays hidden while its `(target, category)` is tagged or
+dismissed.
 
 ```mermaid
 flowchart LR
   A[DuckDB candidates<br/>compileWhere prefilter<br/>paged by id] --> B[SequenceMatcher<br/>pure, stateful]
-  B -->|RawHit| C[resolveHits<br/>pure, origins.ts]
-  D[(modmap<br/>load bases)] --> C
-  C -->|ResolvedHit| E[aggregate]
+  B -->|RawHit| E[aggregate]
   E -->|Suggestion| F[Suggestions popup]
 ```
 
@@ -1583,10 +1571,9 @@ popup (`showTagPopup`), and confirm to save. Inline tag editors were removed
 from the offset popup and inspector. The popup (`renderTagEditor`) is a card: a
 header with the node's kind dot, its symbol or library (an APK-embedded
 `base.apk -> inner.so` shows the inner `.so`) and the kind/module underneath;
-one row per existing tag with its category chip, `@ offset` and note, a source
+one row per existing tag with its category chip and note, a source
 pill (`manual` or `heuristic <confidence>`) and a delete button; then category
-pills (a category already tagged on the whole node is disabled, an offset-only
-tag does not block it), an optional note, and an `Add` button (Enter adds, Esc
+pills (a category already tagged on the node is disabled), an optional note, and an `Add` button (Enter adds, Esc
 closes). It re-reads the target's tags and redraws after every add or delete,
 and stays open so a second tag is one more click.
 
@@ -1608,7 +1595,7 @@ only when the run carries `lib` records, which the Anubee tracer emits whenever 
 observes an executable module load (mmap) during the trace. A **snapshot** or
 post-load capture (e.g. `anubee syscalls --snapshot <pkg>`) has no `lib` records,
 because the modules were already loaded when tracing began. In such cases, every
-offset shows `[unmapped]` and tagging (offset-scoped drill-down) is not available.
+offset shows `[unmapped]`.
 To resolve offsets: **capture from process start** (before the app loads its libraries),
 or work with a tracer-side change to prime the module map from `/proc/<pid>/maps` at
 attach time. Once `lib` records are available, the desktop re-ingests the same `.jsonl`
