@@ -55,12 +55,24 @@ describe('write + path-load commands', () => {
     const cmd = buildCommands(ctxFor(store))
     await cmd['run.loadByPath']({ path: fixture() })
     const s = { target: 'nat:libexample.so!check_su', category: 'root', confidence: 0.9, rationale: 'su probe' }
-    await cmd['suggest.confirm']({ runId: 1, suggestion: s, offset: '0xa10' })
+    await cmd['suggest.confirm']({ runId: 1, suggestion: s })
     const { tags } = await cmd['tags.load']({ runId: 1 }) as any
     expect(tags).toHaveLength(1)
-    expect(tags[0]).toMatchObject({ target: s.target, offset: '0xa10', source: 'heuristic', confidence: 0.9 })
+    expect(tags[0]).toMatchObject({ target: s.target, source: 'heuristic', confidence: 0.9 })
+    expect(tags[0]).not.toHaveProperty('offset')
     await cmd['suggest.reject']({ runId: 1, suggestion: s })
     expect(await cmd['suggest.dismissed.get']({ runId: 1 })).toEqual([{ target: s.target, category: 'root' }])
+    await store.close()
+  })
+
+  it('tags.save never persists an offset from a raw (passthrough) tag', async () => {
+    const store = new GraphStore()
+    const cmd = buildCommands(ctxFor(store))
+    await cmd['run.loadByPath']({ path: fixture() })
+    const raw = { target: 'nat:libexample.so!check_su', category: 'root', source: 'manual', createdAt: 'T', offset: '0x10' }
+    await cmd['tags.save']({ runId: 1, tags: [raw] as any })
+    const { tags } = await cmd['tags.load']({ runId: 1 }) as any
+    expect(tags).toEqual([{ target: 'nat:libexample.so!check_su', category: 'root', source: 'manual', createdAt: 'T' }])
     await store.close()
   })
 

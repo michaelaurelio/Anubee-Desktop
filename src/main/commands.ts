@@ -131,15 +131,15 @@ export function buildCommands(ctx: CommandCtx): CommandMap {
     'suggest.dismissed.save': ({ runId, dismissed }: { runId?: number; dismissed: Dismissed[] }) =>
       persistDismissed(activeRun(runId), dismissed),
     // Mint through the same pure helper the renderer Confirm buttons use.
-    'suggest.confirm': ({ runId, suggestion, offset }: { runId?: number; suggestion: Suggestion; offset?: string }) => {
+    'suggest.confirm': ({ runId, suggestion }: { runId?: number; suggestion: Suggestion }) => {
       const rid = activeRun(runId)
-      const tags = upsertTag(loadTags(runInfo(rid).file).tags, suggestionToTag(suggestion, new Date().toISOString(), offset))
+      const tags = upsertTag(loadTags(runInfo(rid).file).tags, suggestionToTag(suggestion, new Date().toISOString()))
       persistTags(rid, tags)
       return tags
     },
-    'suggest.reject': ({ runId, suggestion, offset }: { runId?: number; suggestion: Pick<Suggestion, 'target' | 'category'>; offset?: string }) => {
+    'suggest.reject': ({ runId, suggestion }: { runId?: number; suggestion: Pick<Suggestion, 'target' | 'category'> }) => {
       const rid = activeRun(runId)
-      const next = addDismissed(loadDismissed(runInfo(rid).file), suggestion.target, suggestion.category, offset)
+      const next = addDismissed(loadDismissed(runInfo(rid).file), suggestion.target, suggestion.category)
       persistDismissed(rid, next)
       return next
     },

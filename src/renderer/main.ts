@@ -390,8 +390,8 @@ async function renderSuggestionsInto(host: HTMLElement): Promise<void> {
       redrawBadges()
       void recolorRasp()
     },
-    async (s, offset) => {
-      dismissed = addDismissed(dismissed, s.target, s.category, offset)
+    async s => {
+      dismissed = addDismissed(dismissed, s.target, s.category)
       await window.anubee.dismissedSave(activeRunId!, dismissed)
       dirty = true
       void recolorRasp()
@@ -427,8 +427,8 @@ async function refreshOrphans(): Promise<void> {
   // Orphan warnings live in the (now selection-gated) side panel; reveal it when
   // there are any, so they aren't silently hidden until a row/node is clicked.
   if (orphanedTags(tags, orphanSet).length) showSide(true)
-  const drop = async (target: string, off: string | undefined, cat: RaspCategory) => {
-    tags = removeTag(tags, target, off, cat)
+  const drop = async (target: string, cat: RaspCategory) => {
+    tags = removeTag(tags, target, cat)
     await persistTags()
     void refreshTable()
     redrawBadges()
@@ -436,7 +436,7 @@ async function refreshOrphans(): Promise<void> {
     void refreshOrphans()
   }
   renderOrphans(host, orphanedTags(tags, orphanSet), drop, async () => {
-    for (const o of orphanedTags(tags, orphanSet)) tags = removeTag(tags, o.target, o.offset, o.category)
+    for (const o of orphanedTags(tags, orphanSet)) tags = removeTag(tags, o.target, o.category)
     await persistTags()
     void refreshTable()
     redrawBadges()
@@ -622,8 +622,8 @@ cy.on('cxttap', 'node', evt => {
           await applyTagChange(() => tags, t => { tags = t }, t => upsertTag(t, tag), persistTags)
           void refreshTable(); redrawBadges(); void recolorRasp()
         },
-        onRemove: async (target, off, cat) => {
-          await applyTagChange(() => tags, t => { tags = t }, t => removeTag(t, target, off, cat), persistTags)
+        onRemove: async (target, cat) => {
+          await applyTagChange(() => tags, t => { tags = t }, t => removeTag(t, target, cat), persistTags)
           void refreshTable(); redrawBadges(); void recolorRasp()
         },
         onClose: closeTagPopup,

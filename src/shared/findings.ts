@@ -5,7 +5,6 @@ import type { SyscallEvent } from './events'
 // the calling Java method, the syscall it reaches, and the path/arg it hits.
 export interface Finding {
   target: string
-  offset?: string
   category: string
   javaCaller: string | null
   syscall: string | null
@@ -35,22 +34,16 @@ export function buildFindings(tags: Tag[], reps: Record<string, SyscallEvent[]>)
       hitPath: rep ? hitPathOf(rep) : null,
       occurrences: events.length,
     }
-    if (t.offset) f.offset = t.offset
     if (t.note) f.note = t.note
     return f
   })
 }
 
 // Human-readable block label: the tag target minus its "nat:"/"java:"/"sys:"
-// prefix, plus an offset refinement when present. The offset is module-relative
-// and bare ("0x88c", or "[unmapped]" when the call site could not be resolved),
-// so it never names its library or symbol on its own - the target has to carry
-// them or the exported report loses them. A synthetic rasp: target has no such
-// prefix and never carries an offset (it has no call site), so it goes through
+// prefix. A synthetic rasp: target has no such prefix, so it goes through
 // targetLabel instead and renders as prose.
 function blockLabel(f: Finding): string {
-  const target = targetLabel(f.target).replace(/^(nat:|java:|sys:|edge:)/, '')
-  return f.offset ? `${target} + ${f.offset}` : target
+  return targetLabel(f.target).replace(/^(nat:|java:|sys:|edge:)/, '')
 }
 
 export function renderMarkdown(findings: Finding[]): string {

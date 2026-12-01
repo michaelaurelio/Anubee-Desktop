@@ -33,10 +33,9 @@ export function popupHeader(nodeId: string): { kind: NodeKind; title: string; su
   return { kind: 'native', title: module, subtitle: 'native' }
 }
 
-// Categories already tagged on the whole node (no offset). An offset-level tag
-// does not count: the popup adds whole-node tags, a different identity.
+// Categories already tagged on the node.
 export function wholeNodeCategories(tags: Tag[]): Set<RaspCategory> {
-  return new Set(tags.filter(t => !t.offset).map(t => t.category))
+  return new Set(tags.map(t => t.category))
 }
 
 // The first category, in fixed order, not in `taken`; null when all are taken.
@@ -44,9 +43,9 @@ export function firstFreeCategory(taken: Set<RaspCategory>): RaspCategory | null
   return CATEGORIES.find(c => !taken.has(c)) ?? null
 }
 
-// A tag row's detail text: "@ <offset>" and the note, joined with " · ".
+// A tag row's detail text: its note.
 export function tagMeta(t: Tag): string {
-  return [t.offset ? `@ ${t.offset}` : '', t.note ?? ''].filter(Boolean).join(' · ')
+  return t.note ?? ''
 }
 
 // A tag row's source pill: "manual", or "heuristic" with its confidence.
@@ -55,16 +54,14 @@ export function sourceLabel(t: Tag): string {
   return t.confidence === undefined ? 'heuristic' : `heuristic ${t.confidence.toFixed(2)}`
 }
 
-// Build a manual tag; drop an empty note/offset so the sidecar stays clean.
+// Build a manual tag; drop an empty note so the sidecar stays clean.
 export function newManualTag(
   target: string,
   category: RaspCategory,
-  offset: string | undefined,
   note: string | undefined,
   now: string,
 ): Tag {
   const t: Tag = { target, category, source: 'manual', createdAt: now }
-  if (offset) t.offset = offset
   if (note) t.note = note
   return t
 }
@@ -89,7 +86,7 @@ export interface TagEditorOpts {
   target: string
   getTags: () => Tag[]   // this target's tags, re-read on every render
   onAdd: (tag: Tag) => Promise<void>
-  onRemove: (target: string, offset: string | undefined, category: RaspCategory) => Promise<void>
+  onRemove: (target: string, category: RaspCategory) => Promise<void>
   onClose: () => void
   now?: () => string     // defaults to () => new Date().toISOString()
 }
@@ -121,8 +118,7 @@ function icon(id: string): SVGSVGElement {
 // The Add Tag popup body: header, the target's tags (each with its detail,
 // source and a delete), then category pills + note + Add. It re-reads
 // getTags() and redraws itself after every add/delete, so it stays open and
-// current. Whole-node categories already tagged are disabled; offset-level
-// tags do not block adding the same category to the whole node.
+// current. Categories already tagged are disabled.
 export function renderTagEditor(host: HTMLElement, opts: TagEditorOpts): void {
   const now = opts.now ?? (() => new Date().toISOString())
   const head = popupHeader(opts.target)
@@ -135,7 +131,7 @@ export function renderTagEditor(host: HTMLElement, opts: TagEditorOpts): void {
     if (pending || !selected) return
     pending = true
     addBtn.disabled = true
-    opts.onAdd(newManualTag(opts.target, selected, undefined, note.value.trim(), now())).then(
+    opts.onAdd(newManualTag(opts.target, selected, note.value.trim(), now())).then(
       () => { pending = false; render('') },
       () => { pending = false; render(note.value) },   // the caller logs the error; keep what was typed
     )
@@ -173,7 +169,7 @@ export function renderTagEditor(host: HTMLElement, opts: TagEditorOpts): void {
         del.title = 'Remove tag'
         del.appendChild(icon('i-x'))
         del.onclick = () => {
-          void opts.onRemove(t.target, t.offset, t.category).catch(() => {}).then(() => render(note.value))
+          void opts.onRemove(t.target, t.category).catch(() => {}).then(() => render(note.value))
         }
         row.appendChild(del)
         list.appendChild(row)

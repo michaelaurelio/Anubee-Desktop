@@ -1,8 +1,7 @@
 // The tag sidecar model. Pure and fs-free: main reads/writes the file, this
 // module only parses, validates, serialises, and edits the in-memory tag list.
-// A tag's identity is (target, offset, category) - the graph node id, an
-// optional block refinement, and the RASP behaviour it implements. Node/edge
-// id grammar comes from graph-shape.
+// A tag's identity is (target, category) - the graph node id and the RASP
+// behaviour it implements. Node/edge id grammar comes from graph-shape.
 
 import { coerceRules, coerceOverrides, type Rule, type Suggestion } from './rasp-heuristics'
 
@@ -10,11 +9,6 @@ export type RaspCategory = 'root' | 'debugger' | 'emulator' | 'integrity' | 'hoo
 
 export interface Tag {
   target: string // "nat:<mod>!<sym>" | "java:<method>" | "sys:<name>" | "edge:<src>=><target>"
-  // Optional block refinement: a bare module-relative offset, e.g. "0x1234", or
-  // "[unmapped]" when the call site could not be resolved. Bare (not module-
-  // qualified) so a heuristic tag and one authored from the node inspector's
-  // offset popup share the same identity for the same call site.
-  offset?: string
   category: RaspCategory
   note?: string
   source: 'manual' | 'heuristic'
@@ -23,13 +17,10 @@ export interface Tag {
   createdAt: string // ISO
 }
 
-// A rejected heuristic suggestion. Identity is (target, category, offset), where an
-// absent offset is row-level and suppresses every call site. The field is optional
-// so sidecars written before call-site rejection existed read as row-level.
+// A rejected heuristic suggestion. Identity is (target, category).
 export interface Dismissed {
   target: string
   category: RaspCategory
-  offset?: string
 }
 
 export interface Sidecar {
@@ -64,24 +55,51 @@ function coerceTag(v: unknown): Tag | null {
   const t: Tag = {
     target: o.target, category: o.category as RaspCategory, source: o.source, createdAt: o.createdAt,
   }
-  if (typeof o.offset === 'string') t.offset = o.offset
   if (typeof o.note === 'string') t.note = o.note
   if (typeof o.confidence === 'number') t.confidence = o.confidence
   if (typeof o.rationale === 'string') t.rationale = o.rationale
   return t
 }
 
-function coerceDismissed(v: unknown): Dismissed[] {
+const identity = (t: { target: string; category: string }): string => `${t.target}\u0000${t.category}`
+const hasOffset = (v: unknown): boolean =>
+  typeof v === 'object' && v !== null && typeof (v as { offset?: unknown }).offset === 'string'
+
+// Coerce raw tag entries and collapse them to one tag per (target, category).
+// Sidecars written before tags lost their call-site offset can hold several
+// tags for one identity; the winner is the first entry that never had an
+// offset (the whole-node tag), else the first entry, and it keeps the position
+// of its identity's first appearance. `malformed` lists the indexes dropped.
+export function normalizeTags(raw: unknown[]): { tags: Tag[]; malformed: number[] } {
+  const malformed: number[] = []
+  const order: string[] = []
+  const won = new Map<string, { tag: Tag; whole: boolean }>()
+  raw.forEach((entry, i) => {
+    const t = coerceTag(entry)
+    if (!t) { malformed.push(i); return }
+    const k = identity(t)
+    const whole = !hasOffset(entry)
+    const prev = won.get(k)
+    if (!prev) { order.push(k); won.set(k, { tag: t, whole }) }
+    else if (!prev.whole && whole) won.set(k, { tag: t, whole })
+  })
+  return { tags: order.map(k => won.get(k)!.tag), malformed }
+}
+
+// Coerce raw dismissals, one per (target, category). An entry carrying an
+// offset only ever hid one call-site child row, so it is dropped.
+export function normalizeDismissed(v: unknown): Dismissed[] {
   if (!Array.isArray(v)) return []
   const out: Dismissed[] = []
+  const seen = new Set<string>()
   for (const e of v) {
-    if (typeof e !== 'object' || e === null) continue
+    if (typeof e !== 'object' || e === null || hasOffset(e)) continue
     const o = e as Record<string, unknown>
-    if (typeof o.target === 'string' && typeof o.category === 'string' && CATEGORIES.includes(o.category as RaspCategory)) {
-      const entry: Dismissed = { target: o.target, category: o.category as RaspCategory }
-      if (typeof o.offset === 'string') entry.offset = o.offset
-      out.push(entry)
-    }
+    if (typeof o.target !== 'string' || typeof o.category !== 'string' || !CATEGORIES.includes(o.category as RaspCategory)) continue
+    const d: Dismissed = { target: o.target, category: o.category as RaspCategory }
+    if (seen.has(identity(d))) continue
+    seen.add(identity(d))
+    out.push(d)
   }
   return out
 }
@@ -99,16 +117,14 @@ export function parseSidecar(text: string): { tags: Tag[]; rules: Rule[]; enable
   if (!Array.isArray(obj.tags)) {
     errors.push('sidecar has no tags array')
   } else {
-    obj.tags.forEach((entry, i) => {
-      const t = coerceTag(entry)
-      if (t) tags.push(t)
-      else errors.push(`tag[${i}] is malformed`)
-    })
+    const n = normalizeTags(obj.tags)
+    tags.push(...n.tags)
+    for (const i of n.malformed) errors.push(`tag[${i}] is malformed`)
   }
   const ruleArr = Array.isArray(obj.rules) ? obj.rules : []
   const { rules, errors: ruleErrors } = coerceRules(ruleArr, 'project')
   errors.push(...ruleErrors)
-  return { tags, rules, enabledOverrides: coerceOverrides(obj.enabledOverrides), dismissed: coerceDismissed(obj.dismissed), errors }
+  return { tags, rules, enabledOverrides: coerceOverrides(obj.enabledOverrides), dismissed: normalizeDismissed(obj.dismissed), errors }
 }
 
 export function serializeSidecar(
@@ -118,52 +134,44 @@ export function serializeSidecar(
   enabledOverrides: Record<string, boolean> = {},
   dismissed: Dismissed[] = [],
 ): string {
-  const sidecar: Sidecar = { schemaVersion: 3, run, tags, rules, enabledOverrides, dismissed }
+  const sidecar: Sidecar = {
+    schemaVersion: 3, run, tags: normalizeTags(tags).tags, rules, enabledOverrides,
+    dismissed: normalizeDismissed(dismissed),
+  }
   return JSON.stringify(sidecar, null, 2)
 }
 
 // A confirmed suggestion becomes a heuristic-sourced tag (keeps its confidence
-// + rationale so the export can cite why it was flagged). An offset narrows the
-// tag to one call site; omitting it tags the whole symbol. Shared by the renderer
-// Confirm buttons and the suggest.confirm command.
-export function suggestionToTag(s: Suggestion, now: string, offset?: string): Tag {
-  const t: Tag = {
+// + rationale so the export can cite why it was flagged). Shared by the renderer
+// Confirm button and the suggest.confirm command.
+export function suggestionToTag(s: Suggestion, now: string): Tag {
+  return {
     target: s.target, category: s.category, source: 'heuristic',
     confidence: s.confidence, rationale: s.rationale, createdAt: now,
   }
-  if (offset !== undefined) t.offset = offset
-  return t
 }
 
-export function isDismissed(list: Dismissed[], target: string, category: RaspCategory, offset?: string): boolean {
-  return list.some(d =>
-    d.target === target && d.category === category &&
-    (d.offset === undefined || d.offset === offset))
+export function isDismissed(list: Dismissed[], target: string, category: RaspCategory): boolean {
+  return list.some(d => d.target === target && d.category === category)
 }
 
-export function addDismissed(
-  list: Dismissed[], target: string, category: RaspCategory, offset?: string,
-): Dismissed[] {
-  if (list.some(d => d.target === target && d.category === category && d.offset === offset)) return list
-  const entry: Dismissed = { target, category }
-  if (offset !== undefined) entry.offset = offset
-  return [...list, entry]
+export function addDismissed(list: Dismissed[], target: string, category: RaspCategory): Dismissed[] {
+  if (isDismissed(list, target, category)) return list
+  return [...list, { target, category }]
 }
 
-// A tag's identity is (target, offset, category): one node can implement several
-// RASP behaviours, and one symbol can implement different behaviours at different
-// call sites, so neither alone is enough to key on.
-function sameIdentity(a: Tag, target: string, offset: string | undefined, category: RaspCategory): boolean {
-  return a.target === target && (a.offset ?? undefined) === (offset ?? undefined) && a.category === category
+// One node can implement several RASP behaviours, so identity is the pair.
+function sameIdentity(a: Tag, target: string, category: RaspCategory): boolean {
+  return a.target === target && a.category === category
 }
 
 export function upsertTag(tags: Tag[], tag: Tag): Tag[] {
-  const rest = tags.filter(t => !sameIdentity(t, tag.target, tag.offset, tag.category))
+  const rest = tags.filter(t => !sameIdentity(t, tag.target, tag.category))
   return [...rest, tag]
 }
 
-export function removeTag(tags: Tag[], target: string, offset: string | undefined, category: RaspCategory): Tag[] {
-  return tags.filter(t => !sameIdentity(t, target, offset, category))
+export function removeTag(tags: Tag[], target: string, category: RaspCategory): Tag[] {
+  return tags.filter(t => !sameIdentity(t, target, category))
 }
 
 export function tagsByTarget(tags: Tag[], target: string): Tag[] {
@@ -184,6 +192,6 @@ export function orphanedTags(tags: Tag[], orphanTargets: Set<string>): Tag[] {
 // (target, category) is tagged or dismissed.
 export function openSuggestions(all: Suggestion[], tags: Tag[], dismissed: Dismissed[]): Suggestion[] {
   return all.filter(s =>
-    !dismissed.some(d => d.target === s.target && d.category === s.category) &&
-    !tags.some(t => t.target === s.target && t.category === s.category))
+    !isDismissed(dismissed, s.target, s.category) &&
+    !tags.some(t => sameIdentity(t, s.target, s.category)))
 }

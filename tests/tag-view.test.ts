@@ -21,14 +21,13 @@ describe('tag-view helpers', () => {
     expect(badgeText([])).toBe('')
   })
   it('newManualTag builds a manual tag with the given fields', () => {
-    expect(newManualTag('sys:openat', 'root', undefined, 'note', 'T')).toEqual({
+    expect(newManualTag('sys:openat', 'root', 'note', 'T')).toEqual({
       target: 'sys:openat', category: 'root', note: 'note', source: 'manual', createdAt: 'T',
     })
   })
-  it('newManualTag omits an empty note and carries an offset', () => {
-    expect(newManualTag('nat:libexample.so!check_su', 'debugger', 'libexample.so+0x10', '', 'T')).toEqual({
-      target: 'nat:libexample.so!check_su', category: 'debugger',
-      offset: 'libexample.so+0x10', source: 'manual', createdAt: 'T',
+  it('newManualTag omits an empty note', () => {
+    expect(newManualTag('nat:x', 'root', '', 'T')).toEqual({
+      target: 'nat:x', category: 'root', source: 'manual', createdAt: 'T',
     })
   })
   it('orderCategories returns known categories deduped in fixed order', () => {
@@ -57,16 +56,15 @@ describe('popupHeader', () => {
 })
 
 describe('tag popup helpers', () => {
-  it('wholeNodeCategories ignores offset tags', () => {
-    const s = wholeNodeCategories([tag(), tag({ category: 'hook', offset: '0x1a2c' }), tag({ category: 'debugger', offset: '' })])
-    expect([...s].sort()).toEqual(['debugger', 'root'])
+  it('wholeNodeCategories counts every tag', () => {
+    expect(wholeNodeCategories([tag(), tag({ category: 'hook' })])).toEqual(new Set(['root', 'hook']))
   })
   it('firstFreeCategory skips taken ones and is null when all are taken', () => {
     expect(firstFreeCategory(new Set<RaspCategory>(['root']))).toBe('debugger')
     expect(firstFreeCategory(new Set<RaspCategory>(CATEGORIES))).toBeNull()
   })
-  it('tagMeta joins offset and note', () => {
-    expect(tagMeta(tag({ offset: '0x1a2c', note: 'inline hook check' }))).toBe('@ 0x1a2c · inline hook check')
+  it('tagMeta is the note', () => {
+    expect(tagMeta(tag({ note: 'inline hook check' }))).toBe('inline hook check')
     expect(tagMeta(tag({ note: 'su path probe' }))).toBe('su path probe')
     expect(tagMeta(tag())).toBe('')
   })

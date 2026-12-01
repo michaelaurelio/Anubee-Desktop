@@ -8,10 +8,10 @@ const tag = (over: Partial<Tag> = {}): Tag => ({
   target: TARGET, category: 'root', source: 'manual', createdAt: 'T0', ...over,
 })
 const flush = (): Promise<void> => new Promise(r => setTimeout(r))
-// root on the whole node + a heuristic hook at an offset.
+// root (manual) + hook (heuristic) on the same node.
 const TWO = (): Tag[] => [
   tag({ note: 'su path probe' }),
-  tag({ category: 'hook', offset: '0x1a2c', source: 'heuristic', confidence: 0.82 }),
+  tag({ category: 'hook', note: 'inline hook check', source: 'heuristic', confidence: 0.82 }),
 ]
 
 function setup(initial: Tag[], over: Partial<TagEditorOpts> = {}) {
@@ -22,8 +22,8 @@ function setup(initial: Tag[], over: Partial<TagEditorOpts> = {}) {
     target: TARGET,
     getTags: () => tags,
     onAdd: vi.fn(async (t: Tag) => { tags.push(t) }),
-    onRemove: vi.fn(async (_t: string, off: string | undefined, cat: string) => {
-      const i = tags.findIndex(x => x.offset === off && x.category === cat)
+    onRemove: vi.fn(async (_t: string, cat: string) => {
+      const i = tags.findIndex(x => x.category === cat)
       if (i >= 0) tags.splice(i, 1)
     }),
     onClose: vi.fn(),
@@ -48,7 +48,7 @@ describe('renderTagEditor', () => {
     expect(q('.te-sub').textContent).toBe('native · base.apk')
     expect(qa('.te-row')).toHaveLength(2)
     expect(qa('.te-row .cat-chip').map(e => e.textContent)).toEqual(['root', 'hook'])
-    expect(qa('.te-meta').map(e => e.textContent)).toEqual(['su path probe', '@ 0x1a2c'])
+    expect(qa('.te-meta').map(e => e.textContent)).toEqual(['su path probe', 'inline hook check'])
     expect(qa('.te-src').map(e => e.textContent)).toEqual(['manual', 'heuristic 0.82'])
     expect(host.textContent).not.toContain('Tags on this node')
     expect(q('.te-add-btn').textContent).toBe('Add')
@@ -59,10 +59,10 @@ describe('renderTagEditor', () => {
     expect(q('.te-tags')).toBeNull()
   })
 
-  it('dims whole-node categories only and preselects the first free', () => {
+  it('dims every category already tagged and preselects the first free', () => {
     const { pill } = setup(TWO())
     expect(pill('root').disabled).toBe(true)
-    expect(pill('hook').disabled).toBe(false)
+    expect(pill('hook').disabled).toBe(true)
     expect(pill('debugger').classList.contains('on')).toBe(true)
   })
 
@@ -137,7 +137,7 @@ describe('renderTagEditor', () => {
   it('delete removes and refreshes', async () => {
     const { opts, qa } = setup(TWO())
     qa('.te-del')[1].click()
-    expect(opts.onRemove).toHaveBeenCalledWith(TARGET, '0x1a2c', 'hook')
+    expect(opts.onRemove).toHaveBeenCalledWith(TARGET, 'hook')
     await flush()
     expect(qa('.te-row')).toHaveLength(1)
   })

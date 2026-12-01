@@ -40,7 +40,7 @@ describe('suggestions-view', () => {
       rationale: 'maps scan', occurrences: 1,
     }], t => tags.push(t), () => {})
     ;(host.querySelector('.sug-row > .sug-btns .sug-confirm') as HTMLButtonElement).click()
-    expect(tags[0].offset).toBeUndefined()
+    expect(tags[0]).not.toHaveProperty('offset')
   })
 })
 

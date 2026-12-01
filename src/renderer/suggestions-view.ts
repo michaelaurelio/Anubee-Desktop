@@ -88,7 +88,7 @@ export function renderSuggestions(
   host: HTMLElement,
   suggestions: Suggestion[],
   onConfirm: (tag: Tag) => void,
-  onReject: (s: Suggestion, offset?: string) => void,
+  onReject: (s: Suggestion) => void,
 ): void {
   host.innerHTML = ''
   const head = document.createElement('div')

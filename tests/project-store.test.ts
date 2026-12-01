@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   parseSidecar, serializeSidecar, upsertTag, removeTag, tagsByTarget, orphanedTags,
-  addDismissed, isDismissed, openSuggestions, targetLabel, type Tag, type RaspCategory,
+  addDismissed, isDismissed, openSuggestions, targetLabel, type Tag, type RaspCategory, type Dismissed,
 } from '../src/shared/project-store'
 import type { Suggestion } from '../src/shared/rasp-heuristics'
 
@@ -34,27 +34,21 @@ describe('project-store', () => {
     expect(errors.length).toBe(1)
   })
 
-  it('upsert replaces a tag with the same (target, offset) identity', () => {
+  it('upsert replaces the same (target, category)', () => {
     const a = tag({ note: 'first' })
     const b = tag({ note: 'second' })
     expect(upsertTag([a], b)).toEqual([b])
   })
 
-  it('upsert keeps tags that differ only by offset', () => {
-    const a = tag({ offset: 'libexample.so+0x10' })
-    const b = tag({ offset: 'libexample.so+0x20' })
-    expect(upsertTag([a], b)).toEqual([a, b])
-  })
-
-  it('remove drops the matching (target, offset) tag', () => {
+  it('remove drops the matching (target, category) tag', () => {
     const a = tag()
-    const b = tag({ offset: 'libexample.so+0x10' })
-    expect(removeTag([a, b], 'nat:libexample.so!check_su', undefined, 'root')).toEqual([b])
+    const b = tag({ category: 'hook' })
+    expect(removeTag([a, b], 'nat:libexample.so!check_su', 'root')).toEqual([b])
   })
 
   it('tagsByTarget returns all tags on a target', () => {
     const a = tag()
-    const b = tag({ offset: 'libexample.so+0x10' })
+    const b = tag({ category: 'hook' })
     const c = tag({ target: 'sys:openat' })
     expect(tagsByTarget([a, b, c], 'nat:libexample.so!check_su')).toEqual([a, b])
   })
@@ -152,46 +146,63 @@ describe('sidecar schemaVersion', () => {
 })
 
 describe('tag identity includes category', () => {
-  const t = (category: RaspCategory, offset?: string): Tag =>
-    ({ target: 'nat:libsentinel.so!chk', offset, category, source: 'manual', createdAt: 'now' })
+  const t = (category: RaspCategory): Tag =>
+    ({ target: 'nat:libsentinel.so!chk', category, source: 'manual', createdAt: 'now' })
 
-  it('keeps two categories on the same target and offset', () => {
+  it('upsert keeps two categories on one target', () => {
     const tags = upsertTag(upsertTag([], t('root')), t('hook'))
     expect(tags).toHaveLength(2)
   })
-  it('still replaces the same category on the same target and offset', () => {
+  it('still replaces the same category on the same target', () => {
     const tags = upsertTag(upsertTag([], t('root')), { ...t('root'), note: 'second' })
     expect(tags).toHaveLength(1)
     expect(tags[0].note).toBe('second')
   })
-  it('keeps the same category at different offsets', () => {
-    const tags = upsertTag(upsertTag([], t('root', '0x88c')), t('root', '0xabc'))
-    expect(tags).toHaveLength(2)
-  })
-  it('removes only the named category', () => {
-    const tags = removeTag(upsertTag(upsertTag([], t('root')), t('hook')), 'nat:libsentinel.so!chk', undefined, 'root')
+  it('removeTag(tags, target, category) removes only that category', () => {
+    const tags = removeTag(upsertTag(upsertTag([], t('root')), t('hook')), 'nat:libsentinel.so!chk', 'root')
     expect(tags.map(x => x.category)).toEqual(['hook'])
   })
 })
 
-describe('dismissal offsets', () => {
-  it('a row-level dismissal covers every call site', () => {
+describe('legacy offsets', () => {
+  const T = 'nat:libsentinel.so!chk'
+  const legacy = (tags: unknown[], dismissed: unknown[] = []) =>
+    JSON.stringify({ schemaVersion: 3, run: { file: 'r', ingestedAt: 'i' }, tags, dismissed })
+  const row = (o: Record<string, unknown>) => ({ target: T, category: 'hook', source: 'heuristic', createdAt: 'c', ...o })
+
+  it('drops offset without reporting an error', () => {
+    const { tags, errors } = parseSidecar(legacy([row({ offset: '[unmapped]' })]))
+    expect(errors).toEqual([])
+    expect(tags).toEqual([{ target: T, category: 'hook', source: 'heuristic', createdAt: 'c' }])
+  })
+  it('prefers the tag that had no offset', () => {
+    const { tags } = parseSidecar(legacy([row({ offset: '0x10', note: 'a' }), row({ note: 'whole' })]))
+    expect(tags).toHaveLength(1)
+    expect(tags[0].note).toBe('whole')
+  })
+  it('keeps the first when every duplicate had an offset', () => {
+    const { tags } = parseSidecar(legacy([row({ offset: '0x10', note: 'a' }), row({ offset: '0x20', note: 'b' })]))
+    expect(tags.map(t => t.note)).toEqual(['a'])
+  })
+  it('keeps first-appearance order', () => {
+    const { tags } = parseSidecar(legacy([row({ category: 'root' }), row({ offset: '0x1' }), row({ category: 'debugger' }), row({})]))
+    expect(tags.map(t => t.category)).toEqual(['root', 'hook', 'debugger'])
+  })
+  it('drops call-site dismissals and keeps row-level ones', () => {
+    const { dismissed } = parseSidecar(legacy([], [
+      { target: T, category: 'hook', offset: '0x10' }, { target: T, category: 'root' }, { target: T, category: 'root' }]))
+    expect(dismissed).toEqual([{ target: T, category: 'root' }])
+  })
+  it('serialize strips offset and dedupes', () => {
+    const out = JSON.parse(serializeSidecar({ file: 'r', ingestedAt: 'i' },
+      [row({ offset: '0x10' }), row({})] as Tag[], [], {}, [{ target: T, category: 'hook', offset: '0x1' } as Dismissed]))
+    expect(out.tags).toEqual([{ target: T, category: 'hook', source: 'heuristic', createdAt: 'c' }])
+    expect(out.dismissed).toEqual([])
+  })
+  it('isDismissed matches only its own (target, category)', () => {
     const d = addDismissed([], 'n', 'hook')
     expect(isDismissed(d, 'n', 'hook')).toBe(true)
-    expect(isDismissed(d, 'n', 'hook', '0x88c')).toBe(true)
-  })
-  it('a call-site dismissal covers only that call site', () => {
-    const d = addDismissed([], 'n', 'hook', '0x88c')
-    expect(isDismissed(d, 'n', 'hook', '0x88c')).toBe(true)
-    expect(isDismissed(d, 'n', 'hook', '0xabc')).toBe(false)
-    expect(isDismissed(d, 'n', 'hook')).toBe(false)
-  })
-  it('reads a legacy dismissal with no offset as row-level', () => {
-    const back = parseSidecar(JSON.stringify({
-      schemaVersion: 1, run: { file: 'r', ingestedAt: 'n' }, tags: [],
-      dismissed: [{ target: 'n', category: 'hook' }],
-    }))
-    expect(isDismissed(back.dismissed, 'n', 'hook', '0x88c')).toBe(true)
+    expect(isDismissed(d, 'n', 'root')).toBe(false)
   })
 })
 

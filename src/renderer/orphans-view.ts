@@ -7,7 +7,7 @@ import { badgeText } from './tag-view'
 export function renderOrphans(
   host: HTMLElement,
   orphans: Tag[],
-  onDrop: (target: string, offset: string | undefined, category: RaspCategory) => void,
+  onDrop: (target: string, category: RaspCategory) => void,
   onDropAll: () => void,
 ): void {
   host.innerHTML = ''
@@ -33,11 +33,11 @@ export function renderOrphans(
     // No targetLabel() here: `orphans` always comes from project-store's
     // orphanedTags(), which filters every rasp: target out before this
     // renders, so a synthetic target's prose branch can never fire on this row.
-    row.textContent = `${badgeText([t])} ${t.target}${t.offset ? ' @ ' + t.offset : ''}${t.note ? ' - ' + t.note : ''}`
+    row.textContent = `${badgeText([t])} ${t.target}${t.note ? ' - ' + t.note : ''}`
     const drop = document.createElement('button')
     drop.textContent = 'Drop'
     drop.style.marginLeft = '6px'
-    drop.onclick = () => onDrop(t.target, t.offset, t.category)
+    drop.onclick = () => onDrop(t.target, t.category)
     row.appendChild(drop)
     host.appendChild(row)
   }
