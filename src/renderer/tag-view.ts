@@ -1,4 +1,6 @@
 import { CATEGORIES as ALL_CATEGORIES, type Tag, type RaspCategory } from '@shared/project-store'
+import { labelForId, type NodeKind } from '@shared/graph-shape'
+import { parseFrameSymbol } from '@shared/frame-symbol'
 
 const CATEGORIES: RaspCategory[] = ['root', 'debugger', 'emulator', 'integrity', 'hook', 'custom']
 
@@ -15,6 +17,44 @@ export function badgeText(tags: Tag[]): string {
 // stray string can never become a CSS class.
 export function orderCategories(names: string[]): RaspCategory[] {
   return ALL_CATEGORIES.filter(c => names.includes(c))
+}
+
+// Header text for the Add Tag popup. A native node shows its symbol (or, for a
+// module-only node, the library itself; an APK-embedded "base.apk -> inner.so"
+// shows the inner .so) with the kind and the rest of the module underneath.
+export function popupHeader(nodeId: string): { kind: NodeKind; title: string; subtitle: string } {
+  if (!nodeId.startsWith('nat:')) {
+    const { kind, label } = labelForId(nodeId)
+    return { kind, title: label, subtitle: kind }
+  }
+  const p = parseFrameSymbol(nodeId.slice(4))
+  const module = p.module ?? nodeId.slice(4)
+  if (p.symbol) return { kind: 'native', title: p.symbol, subtitle: `native · ${module}` }
+  const arrow = module.indexOf(' -> ')
+  if (arrow >= 0) return { kind: 'native', title: module.slice(arrow + 4), subtitle: `native · ${module.slice(0, arrow)}` }
+  return { kind: 'native', title: module, subtitle: 'native' }
+}
+
+// Categories already tagged on the whole node (no offset). An offset-level tag
+// does not count: the popup adds whole-node tags, a different identity.
+export function wholeNodeCategories(tags: Tag[]): Set<RaspCategory> {
+  return new Set(tags.filter(t => !t.offset).map(t => t.category))
+}
+
+// The first category, in fixed order, not in `taken`; null when all are taken.
+export function firstFreeCategory(taken: Set<RaspCategory>): RaspCategory | null {
+  return ALL_CATEGORIES.find(c => !taken.has(c)) ?? null
+}
+
+// A tag row's detail text: "@ <offset>" and the note, joined with " · ".
+export function tagMeta(t: Tag): string {
+  return [t.offset ? `@ ${t.offset}` : '', t.note ?? ''].filter(Boolean).join(' · ')
+}
+
+// A tag row's source pill: "manual", or "heuristic" with its confidence.
+export function sourceLabel(t: Tag): string {
+  if (t.source === 'manual') return 'manual'
+  return t.confidence === undefined ? 'heuristic' : `heuristic ${t.confidence.toFixed(2)}`
 }
 
 // Build a manual tag; drop an empty note/offset so the sidecar stays clean.
