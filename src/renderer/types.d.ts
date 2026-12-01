@@ -25,6 +25,7 @@ declare global {
       openProject(): Promise<{
         summary?: { runId: number; eventCount: number; errors: number; kinds: ('syscall' | 'funcs')[] }
         layout?: unknown
+        tagErrors?: string[]
         canceled?: boolean
         error?: string
       }>

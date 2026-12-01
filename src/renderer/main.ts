@@ -11,7 +11,7 @@ import { currentFilter, currentFilterText, wireFilterControls, setTagResolver } 
 import { buildViewSnapshot } from './view-snapshot'
 import { resolveTagTargets } from '@shared/tag-targets'
 import { showNodeInspector, showRecordDetail, showFuncsNodeInspector, showFuncsRecordDetail, type InspectorPage } from './inspector'
-import { badgeText, renderTagEditor, applyTagChange } from './tag-view'
+import { badgeText, renderTagEditor, applyTagChange, tagProblemsMessage } from './tag-view'
 import { applyHighlight, clearHighlight } from './graph-highlight'
 import { showOffsetPopup, closeOffsetPopup, type NodeBox } from './offset-popup'
 import { showNodeMenu, closeNodeMenu, showTagPopup, closeTagPopup } from './node-menu'
@@ -192,11 +192,20 @@ let currentView: AppView = 'graph'
 // once Save project completes; drives the save-on-close confirmation.
 let dirty = false
 
-async function refreshTags(): Promise<void> {
+// Resolves to the project file's load problems, so the run-load path can log
+// them once (other callers reload on every external write and ignore them).
+async function refreshTags(): Promise<string[]> {
   const rid = activeRunId
-  if (rid === undefined) return
+  if (rid === undefined) return []
   const [r, dm] = await Promise.all([window.anubee.loadTags(rid), window.anubee.dismissedGet(rid)])
-  if (activeRunId === rid) { tags = r.tags; dismissed = dm }
+  if (activeRunId !== rid) return []
+  tags = r.tags; dismissed = dm
+  return r.errors
+}
+
+function logTagProblems(errors: string[] | undefined): void {
+  const m = tagProblemsMessage(errors)
+  if (m) logAppend('warn', 'tags', m)
 }
 
 async function persistTags(): Promise<void> {
@@ -1257,7 +1266,8 @@ window.anubee.onLoaded(s => {
   if (currentView === 'run') showView(viewAfterLoad(currentView))
   showSide(false) // clear a prior run's open detail; refreshOrphans re-opens it if this run has orphans
   logAppend(s.errors > 0 ? 'warn' : 'success', 'load', `Loaded ${s.eventCount} events (${s.errors} parse errors)`)
-  void refreshTags().then(() => {
+  void refreshTags().then(errors => {
+    logTagProblems(errors)
     void refreshTable()
     refreshMiddle()
     redrawBadges()
@@ -1510,7 +1520,8 @@ document.getElementById('file-open')?.addEventListener('click', () => {
     const projBtn = modalMenuItem('open-project', 'i-package', 'Open project…')
     // Same as the run-open path: failure UI comes from main's trace:fail ->
     // onIngestFail, runLogged logs then rethrows, so terminate the promise.
-    projBtn.onclick = () => void runLogged('open-project', () => window.anubee.openProject(), () => null).then(r => { reportOpenError(r, errorToast) }, () => {})
+    projBtn.onclick = () => void runLogged('open-project', () => window.anubee.openProject(), () => null)
+      .then(r => { if (!reportOpenError(r, errorToast)) logTagProblems(r?.tagErrors) }, () => {})
     menu.append(runBtn, projBtn)
     host.appendChild(menu)
   }})

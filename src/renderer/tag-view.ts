@@ -54,6 +54,12 @@ export function sourceLabel(t: Tag): string {
   return t.confidence === undefined ? 'heuristic' : `heuristic ${t.confidence.toFixed(2)}`
 }
 
+// One app-log line for whatever a project file's load skipped, or null when it
+// loaded cleanly.
+export function tagProblemsMessage(errors: string[] | undefined): string | null {
+  return errors && errors.length > 0 ? `Skipped in the project file: ${errors.join('; ')}` : null
+}
+
 // Build a manual tag; drop an empty note so the sidecar stays clean.
 export function newManualTag(
   target: string,

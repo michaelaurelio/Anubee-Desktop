@@ -504,7 +504,9 @@ Tags persist to a sidecar file next to the loaded run, `<run>.anubee-desktop.jso
 (`src/main/sidecar.ts`), so tagging survives across sessions without mutating
 the trace itself. `project-store.ts` is pure (parse/validate/serialize/upsert -
 no filesystem access); main reads and writes the file. A malformed sidecar
-entry is dropped with a reported error rather than failing the whole load.
+entry is dropped with a reported error rather than failing the whole load; the
+app writes those errors as one warn line to the log panel when a run or a
+project bundle is opened.
 Identity for upsert/remove is `(target, category)` - retagging the same target
 with the same category replaces, not duplicates. `category` is part of
 identity because a single node can implement several RASP behaviours at once

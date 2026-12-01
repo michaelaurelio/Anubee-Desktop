@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   parseSidecar, serializeSidecar, upsertTag, removeTag, tagsByTarget, orphanedTags,
-  addDismissed, isDismissed, openSuggestions, targetLabel, type Tag, type RaspCategory, type Dismissed,
+  addDismissed, isDismissed, openSuggestions, targetLabel, tagErrors, type Tag, type RaspCategory, type Dismissed,
 } from '../src/shared/project-store'
 import type { Suggestion } from '../src/shared/rasp-heuristics'
 
@@ -198,6 +198,12 @@ describe('legacy offsets', () => {
       [row({ offset: '0x10' }), row({})] as Tag[], [], {}, [{ target: T, category: 'hook', offset: '0x1' } as Dismissed]))
     expect(out.tags).toEqual([{ target: T, category: 'hook', source: 'heuristic', createdAt: 'c' }])
     expect(out.dismissed).toEqual([])
+  })
+  it('tagErrors names each malformed entry by index', () => {
+    expect(tagErrors([row({}), { target: 'x' }, row({ category: 'root' }), 'junk'])).toEqual([
+      'tag[1] is malformed', 'tag[3] is malformed',
+    ])
+    expect(tagErrors([row({})])).toEqual([])
   })
   it('isDismissed matches only its own (target, category)', () => {
     const d = addDismissed([], 'n', 'hook')

@@ -14,7 +14,7 @@ import { updateThroughput } from '@shared/ingest-estimate'
 import type { Filter, Search } from '@shared/filter'
 import { loadTags, loadSidecarRules, loadDismissed, sidecarPath } from './sidecar'
 import type { Tag, Dismissed } from '@shared/project-store'
-import { serializeSidecar } from '@shared/project-store'
+import { serializeSidecar, tagErrors } from '@shared/project-store'
 import { serializeProject, parseProject, type ProjectBundle } from '@shared/project-file'
 import type { RuleScope } from '@shared/rasp-heuristics'
 import type { DiffRow } from '@shared/diff'
@@ -586,9 +586,12 @@ ipcMain.handle('project:open', async () => {
   // seed the run's sidecar from the bundle, then ingest (broadcasts trace:loaded -> renderer applies tags)
   const refusal = await guardNonPrimary(runPath, sniff)
   if (refusal) return { error: refusal }
+  // Seeding normalises the bundle's tags, so a malformed one is dropped here and
+  // the sidecar the renderer then loads is clean: report what was skipped now.
+  const skipped = tagErrors(b.tags)
   writeFileSync(sidecarPath(runPath), serializeSidecar({ file: runPath, ingestedAt: b.savedAt }, b.tags, b.ruleOverrides, {}, b.dismissed))
   const summary = await loadPath(runPath)
-  return { summary, layout: b.layout }
+  return { summary, layout: b.layout, tagErrors: skipped }
 })
 ipcMain.handle('app:quit', () => app.quit())
 // Quit rail item and window-X both funnel through the renderer's confirm

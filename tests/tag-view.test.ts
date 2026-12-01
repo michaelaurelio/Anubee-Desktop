@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   badgeText, newManualTag, orderCategories, popupHeader, wholeNodeCategories, firstFreeCategory, tagMeta, sourceLabel,
-  applyTagChange,
+  applyTagChange, tagProblemsMessage,
 } from '../src/renderer/tag-view'
 import { CATEGORIES, type Tag, type RaspCategory } from '../src/shared/project-store'
 
@@ -87,5 +87,16 @@ describe('applyTagChange', () => {
       async () => { throw new Error('disk full') })
     await expect(p).rejects.toThrow('disk full')
     expect(tags.map(t => t.category)).toEqual(['root'])
+  })
+})
+
+describe('tagProblemsMessage', () => {
+  it('is null when the project file loaded cleanly', () => {
+    expect(tagProblemsMessage([])).toBeNull()
+    expect(tagProblemsMessage(undefined)).toBeNull()
+  })
+  it('lists every problem in one warn line', () => {
+    expect(tagProblemsMessage(['tag[1] is malformed', 'tag[3] is malformed']))
+      .toBe('Skipped in the project file: tag[1] is malformed; tag[3] is malformed')
   })
 })

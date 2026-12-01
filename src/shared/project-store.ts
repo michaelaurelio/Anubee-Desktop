@@ -86,6 +86,14 @@ export function normalizeTags(raw: unknown[]): { tags: Tag[]; malformed: number[
   return { tags: order.map(k => won.get(k)!.tag), malformed }
 }
 
+const malformedErrors = (idx: number[]): string[] => idx.map(i => `tag[${i}] is malformed`)
+
+// The load errors for a raw tag list (e.g. a project bundle's), in the same
+// words parseSidecar reports them.
+export function tagErrors(raw: unknown[]): string[] {
+  return malformedErrors(normalizeTags(raw).malformed)
+}
+
 // Coerce raw dismissals, one per (target, category). An entry carrying an
 // offset only ever hid one call-site child row, so it is dropped.
 export function normalizeDismissed(v: unknown): Dismissed[] {
@@ -119,7 +127,7 @@ export function parseSidecar(text: string): { tags: Tag[]; rules: Rule[]; enable
   } else {
     const n = normalizeTags(obj.tags)
     tags.push(...n.tags)
-    for (const i of n.malformed) errors.push(`tag[${i}] is malformed`)
+    errors.push(...malformedErrors(n.malformed))
   }
   const ruleArr = Array.isArray(obj.rules) ? obj.rules : []
   const { rules, errors: ruleErrors } = coerceRules(ruleArr, 'project')
