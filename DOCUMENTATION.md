@@ -1579,8 +1579,15 @@ stack, Backtrace) rather than a flat text dump, grouping related details for
 readability. Tagging is now a single path: right-click any node to open a
 context menu (Copy / Add Tag), select Add Tag to open a themed floating tag
 popup (`showTagPopup`), and confirm to save. Inline tag editors were removed
-from the offset popup and inspector; `renderTagEditor` is re-themed onto CSS
-shell tokens.
+from the offset popup and inspector. The popup (`renderTagEditor`) is a card: a
+header with the node's kind dot, its symbol or library (an APK-embedded
+`base.apk -> inner.so` shows the inner `.so`) and the kind/module underneath;
+one row per existing tag with its category chip, `@ offset` and note, a source
+pill (`manual` or `heuristic <confidence>`) and a delete button; then category
+pills (a category already tagged on the whole node is disabled, an offset-only
+tag does not block it), an optional note, and an `Add` button (Enter adds, Esc
+closes). It re-reads the target's tags and redraws after every add or delete,
+and stays open so a second tag is one more click.
 
 **Offset popup.** The offset popup is a read-only per-syscall histogram: rows
 are the node's offset events aggregated *by syscall* (`aggregateBySyscall`,

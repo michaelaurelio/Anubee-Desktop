@@ -1,8 +1,6 @@
-import { CATEGORIES as ALL_CATEGORIES, type Tag, type RaspCategory } from '@shared/project-store'
+import { CATEGORIES, type Tag, type RaspCategory } from '@shared/project-store'
 import { labelForId, type NodeKind } from '@shared/graph-shape'
 import { parseFrameSymbol } from '@shared/frame-symbol'
-
-const CATEGORIES: RaspCategory[] = ['root', 'debugger', 'emulator', 'integrity', 'hook', 'custom']
 
 // Compact badge of the distinct categories tagged on a target, in first-seen
 // order: "[root,debugger]". Empty string when the target has no tags.
@@ -16,7 +14,7 @@ export function badgeText(tags: Tag[]): string {
 // debugger, emulator, integrity, hook, custom). Unknown names are dropped, so a
 // stray string can never become a CSS class.
 export function orderCategories(names: string[]): RaspCategory[] {
-  return ALL_CATEGORIES.filter(c => names.includes(c))
+  return CATEGORIES.filter(c => names.includes(c))
 }
 
 // Header text for the Add Tag popup. A native node shows its symbol (or, for a
@@ -43,7 +41,7 @@ export function wholeNodeCategories(tags: Tag[]): Set<RaspCategory> {
 
 // The first category, in fixed order, not in `taken`; null when all are taken.
 export function firstFreeCategory(taken: Set<RaspCategory>): RaspCategory | null {
-  return ALL_CATEGORIES.find(c => !taken.has(c)) ?? null
+  return CATEGORIES.find(c => !taken.has(c)) ?? null
 }
 
 // A tag row's detail text: "@ <offset>" and the note, joined with " · ".
@@ -71,66 +69,136 @@ export function newManualTag(
   return t
 }
 
-// Render the tag editor for a target into a host element. `current` is the
-// target's existing tags; `onSave`/`onRemove` persist and refresh. `offset` is
-// the optional block refinement chosen from a backtrace frame (undefined = the
-// whole node). DOM side-effect, not unit-tested.
-export function renderTagEditor(
-  host: HTMLElement,
-  target: string,
-  offset: string | undefined,
-  current: Tag[],
-  onSave: (tag: Tag) => void,
-  onRemove: (target: string, offset: string | undefined, category: RaspCategory) => void,
-): void {
-  const box = document.createElement('div')
-  box.className = 'tag-editor'
+export interface TagEditorOpts {
+  target: string
+  getTags: () => Tag[]   // this target's tags, re-read on every render
+  onAdd: (tag: Tag) => Promise<void>
+  onRemove: (target: string, offset: string | undefined, category: RaspCategory) => Promise<void>
+  onClose: () => void
+  now?: () => string     // defaults to () => new Date().toISOString()
+}
 
-  const label = document.createElement('div')
-  label.className = 'tag-editor-title'
-  label.textContent = offset ? `Tag ${target} @ ${offset}` : `Tag ${target}`
-  box.appendChild(label)
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag)
+  e.className = cls
+  if (text !== undefined) e.textContent = text   // trace/user text never goes through innerHTML
+  return e
+}
 
-  const controls = document.createElement('div')
-  controls.className = 'tag-editor-controls'
+function button(cls: string, text?: string): HTMLButtonElement {
+  const b = el('button', cls, text)
+  b.type = 'button'
+  return b
+}
 
-  const select = document.createElement('select')
-  for (const c of CATEGORIES) {
-    const opt = document.createElement('option')
-    opt.value = c
-    opt.textContent = c
-    select.appendChild(opt)
+function icon(id: string): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(ns, 'svg')
+  svg.setAttribute('class', 'ic')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  const use = document.createElementNS(ns, 'use')
+  use.setAttribute('href', `#${id}`)
+  svg.appendChild(use)
+  return svg
+}
+
+// The Add Tag popup body: header, the target's tags (each with its detail,
+// source and a delete), then category pills + note + Add. It re-reads
+// getTags() and redraws itself after every add/delete, so it stays open and
+// current. Whole-node categories already tagged are disabled; offset-level
+// tags do not block adding the same category to the whole node.
+export function renderTagEditor(host: HTMLElement, opts: TagEditorOpts): void {
+  const now = opts.now ?? (() => new Date().toISOString())
+  const head = popupHeader(opts.target)
+  let selected: RaspCategory | null = null
+  let pending = false
+  let note: HTMLInputElement
+  let addBtn: HTMLButtonElement
+
+  const doAdd = (): void => {
+    if (pending || !selected) return
+    pending = true
+    addBtn.disabled = true
+    opts.onAdd(newManualTag(opts.target, selected, undefined, note.value.trim(), now())).then(
+      () => { pending = false; render('') },
+      () => { pending = false; render(note.value) },   // the caller logs the error; keep what was typed
+    )
   }
-  controls.appendChild(select)
 
-  const note = document.createElement('input')
-  note.type = 'text'
-  note.placeholder = 'note (optional)'
-  controls.appendChild(note)
+  const render = (noteText: string): void => {
+    const tags = opts.getTags()
+    const taken = wholeNodeCategories(tags)
+    if (!selected || taken.has(selected)) selected = firstFreeCategory(taken)
+    const box = el('div', 'tag-editor')
 
-  const save = document.createElement('button')
-  save.textContent = 'Save tag'
-  save.onclick = () =>
-    onSave(newManualTag(target, select.value as RaspCategory, offset, note.value, new Date().toISOString()))
-  controls.appendChild(save)
+    const hd = el('div', 'te-head')
+    hd.appendChild(el('span', `te-kind k-${head.kind}`))
+    const text = el('div', 'te-text')
+    text.title = opts.target
+    text.appendChild(el('div', 'te-title', head.title))
+    text.appendChild(el('div', 'te-sub', head.subtitle))
+    hd.appendChild(text)
+    const close = button('te-close', '×')
+    close.title = 'Close'
+    close.onclick = () => opts.onClose()
+    hd.appendChild(close)
+    box.appendChild(hd)
 
-  box.appendChild(controls)
-
-  if (current.length) {
-    const existing = document.createElement('div')
-    existing.className = 'tag-existing'
-    for (const t of current) {
-      const row = document.createElement('div')
-      row.textContent = `${badgeText([t])}${t.offset ? ' @ ' + t.offset : ''}${t.note ? ' - ' + t.note : ''} (${t.source})`
-      const del = document.createElement('button')
-      del.textContent = 'x'
-      del.style.marginLeft = '6px'
-      del.onclick = () => onRemove(t.target, t.offset, t.category)
-      row.appendChild(del)
-      existing.appendChild(row)
+    if (tags.length) {
+      const list = el('div', 'te-tags')
+      for (const t of tags) {
+        const row = el('div', 'te-row')
+        row.appendChild(el('span', `cat-chip cat-${t.category}`, t.category))
+        const meta = el('span', 'te-meta', tagMeta(t))
+        if (meta.textContent) meta.title = meta.textContent
+        row.appendChild(meta)
+        row.appendChild(el('span', t.source === 'heuristic' ? 'te-src heuristic' : 'te-src', sourceLabel(t)))
+        const del = button('te-del')
+        del.title = 'Remove tag'
+        del.appendChild(icon('i-x'))
+        del.onclick = () => {
+          void opts.onRemove(t.target, t.offset, t.category).catch(() => {}).then(() => render(note.value))
+        }
+        row.appendChild(del)
+        list.appendChild(row)
+      }
+      box.appendChild(list)
     }
-    box.appendChild(existing)
+
+    const add = el('div', 'te-add')
+    add.appendChild(el('div', 'te-label', 'Add tag'))
+    const pick = el('div', 'te-pick')
+    for (const c of CATEGORIES) {
+      const pill = button(`te-pill cat-${c}${c === selected ? ' on' : ''}`)
+      pill.dataset.cat = c
+      pill.disabled = taken.has(c)
+      pill.appendChild(el('span', `cat-dot cat-${c}`))
+      pill.appendChild(document.createTextNode(c))
+      pill.onclick = () => { selected = c; render(note.value) }
+      pick.appendChild(pill)
+    }
+    add.appendChild(pick)
+    const input = el('input', 'te-note')
+    input.type = 'text'
+    input.placeholder = 'Note (optional)'
+    input.value = noteText
+    input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); doAdd() } }
+    add.appendChild(input)
+    box.appendChild(add)
+    note = input
+
+    const foot = el('div', 'te-foot')
+    foot.appendChild(el('span', 'te-hint', 'Enter add · Esc close'))
+    addBtn = button('btn pri te-add-btn', 'Add')
+    addBtn.disabled = !selected || pending
+    addBtn.onclick = doAdd
+    foot.appendChild(addBtn)
+    box.appendChild(foot)
+
+    host.replaceChildren(box)
+    // The popup is attached to the page right after this first render.
+    queueMicrotask(() => { if (input.isConnected) input.focus() })
   }
 
-  host.appendChild(box)
+  render('')
 }

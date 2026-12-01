@@ -615,9 +615,13 @@ cy.on('cxttap', 'node', evt => {
     onAddTag: () => showTagPopup({
       nodeId,
       anchor,
-      tagHost: h => renderTagEditor(h, nodeId, undefined, tagsByTarget(tags, nodeId),
-        async tag => { tags = upsertTag(tags, tag); await persistTags(); void refreshTable(); redrawBadges(); void recolorRasp() },
-        async (t, off, cat) => { tags = removeTag(tags, t, off, cat); await persistTags(); void refreshTable(); redrawBadges(); void recolorRasp() }),
+      tagHost: h => renderTagEditor(h, {
+        target: nodeId,
+        getTags: () => tagsByTarget(tags, nodeId),
+        onAdd: async tag => { tags = upsertTag(tags, tag); await persistTags(); void refreshTable(); redrawBadges(); void recolorRasp() },
+        onRemove: async (t, off, cat) => { tags = removeTag(tags, t, off, cat); await persistTags(); void refreshTable(); redrawBadges(); void recolorRasp() },
+        onClose: closeTagPopup,
+      }),
     }),
   })
 })

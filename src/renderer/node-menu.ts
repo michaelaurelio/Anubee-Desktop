@@ -76,11 +76,15 @@ export function showTagPopup(opts: TagOpts): void {
   closeTagPopup()
   tagPopup = document.createElement('div')
   tagPopup.className = 'tag-popup'
-  const x = Math.min(opts.anchor.x, window.innerWidth - 380)
-  const y = Math.min(opts.anchor.y, window.innerHeight - 240)
-  Object.assign(tagPopup.style, { position: 'fixed', left: Math.max(8, x) + 'px', top: Math.max(8, y) + 'px', zIndex: '60' })
+  Object.assign(tagPopup.style, { position: 'fixed', zIndex: '60' })
   opts.tagHost(tagPopup)
   document.body.appendChild(tagPopup)
+  // Clamp by the rendered size so the whole card stays at least 8px inside the window.
+  const w = tagPopup.offsetWidth || 340
+  const h = tagPopup.offsetHeight || 360
+  const x = Math.min(opts.anchor.x, window.innerWidth - w - 8)
+  const y = Math.min(opts.anchor.y, window.innerHeight - h - 8)
+  Object.assign(tagPopup.style, { left: Math.max(8, x) + 'px', top: Math.max(8, y) + 'px' })
   setTimeout(() => {
     onTagDoc = (e: MouseEvent) => { if (tagPopup && !tagPopup.contains(e.target as Node)) closeTagPopup() }
     onTagKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeTagPopup() }
