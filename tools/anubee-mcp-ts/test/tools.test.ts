@@ -117,5 +117,8 @@ describe('TOOLS', () => {
     const d = [{ target: 't', category: 'root', dismissedAt: '2026-12-02T10:00:00.000Z' }]
     expect(schema.parse(d)).toStrictEqual(d)
     expect(schema.safeParse([{ target: 't', category: 'root', dismissedAt: 5 }]).success).toBe(false)
+    for (const bad of ['not-a-date', '2026-12-02', 'x'.repeat(1000)]) {
+      expect(schema.safeParse([{ target: 't', category: 'root', dismissedAt: bad }]).success, bad.slice(0, 20)).toBe(false)
+    }
   })
 })

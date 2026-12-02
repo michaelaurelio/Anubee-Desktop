@@ -501,8 +501,9 @@ An analyst marks a graph node with what RASP behavior it implements. A tag
 A rejected suggestion is a **dismissal** (`Dismissed`): `{ target, category }`
 plus an optional `dismissedAt` (ISO time of the rejection, written by the
 Suggestions view and by MCP `suggest.reject`). Dismissals written before the
-field existed load without it and show "no date"; a non-string value is
-dropped on load and the dismissal itself kept. The sidecar schema version stays 3.
+field existed load without it and show "no date". A value that is not a
+bounded ISO 8601 date-time, or lies in the future, is dropped on load and the
+dismissal itself kept; MCP `dismissed_save` rejects such a value outright. The sidecar schema version stays 3.
 
 A tag carries no call-site offset: the concrete instruction offset for an event
 is read from that event's backtrace in the record detail.

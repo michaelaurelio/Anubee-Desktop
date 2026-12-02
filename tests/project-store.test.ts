@@ -150,6 +150,15 @@ describe('dismissed suggestions', () => {
     expect(normalizeDismissed([{ target: 'nat:x', category: 'hook', dismissedAt: 12 }]))
       .toEqual([{ target: 'nat:x', category: 'hook' }])
   })
+  it('drops a malformed, oversized or future dismissedAt but keeps the entry', async () => {
+    const { normalizeDismissed } = await import('@shared/project-store')
+    for (const dismissedAt of ['yesterday', '2026-13-45T00:00:00Z', 'x'.repeat(1000), `2026-12-02T10:00:00.000Z${' '.repeat(40)}`, '9999-01-01T00:00:00.000Z']) {
+      expect(normalizeDismissed([{ target: 'nat:x', category: 'hook', dismissedAt }]), dismissedAt.slice(0, 30))
+        .toEqual([{ target: 'nat:x', category: 'hook' }])
+    }
+    expect(normalizeDismissed([{ target: 'nat:x', category: 'hook', dismissedAt: '2026-12-02T10:00:00+07:00' }])[0].dismissedAt)
+      .toBe('2026-12-02T10:00:00+07:00')
+  })
   it('removeDismissed removes only that pair', async () => {
     const { removeDismissed } = await import('@shared/project-store')
     const list = [
