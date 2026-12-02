@@ -761,8 +761,9 @@ the record detail panel (`hidesTable('suggest')`). Three panes:
   position between the run's first and last syscall id, in the category
   colour, selected one highlighted, hover for `#id · occurrence n · tid`,
   click to select; bucketed to one tick per pixel past the strip width) and
-  the occurrence list, 50 occurrences per page, the next page loaded at the
-  end of the scroll. Each step row shows `step/steps`, event id, tid, syscall,
+  the occurrence list, a window of 50-occurrence pages that grows a page at
+  either end as it is scrolled; a strip tick outside the window loads only the
+  page that holds it. Each step row shows `step/steps`, event id, tid, syscall,
   the matched value with the matched part highlighted, and the retval (errno
   name for a failure); between steps, `↓ N rule-relevant events`. Records carry
   no timestamp, so the strip is event order, not time.
@@ -780,7 +781,10 @@ record and selects it, which draws its graph and lights its path. If the
 table's filter hides the record the view says so ("Hidden by the current table
 filter" with the filter text) and offers **Clear filter and open** or
 **Dismiss**; it never clears the filter on its own. Returning to the view
-restores tab, selection, record and filters.
+restores tab, selection, record, scroll and filters: the lists are re-read,
+but the evidence only when the data behind it changed. When it does change (a
+rule edit, an MCP write) the selected record is kept by its event id, since a
+rebuild renumbers occurrences.
 
 **Actions.** Confirm / Reject act on the selected row (or every batched row,
 one sidecar write per batch); the selection moves to the next row. Undo on
