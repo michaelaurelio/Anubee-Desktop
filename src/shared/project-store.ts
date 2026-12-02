@@ -21,6 +21,7 @@ export interface Tag {
 export interface Dismissed {
   target: string
   category: RaspCategory
+  dismissedAt?: string // ISO; absent on dismissals written before it existed
 }
 
 export interface Sidecar {
@@ -105,6 +106,7 @@ export function normalizeDismissed(v: unknown): Dismissed[] {
     const o = e as Record<string, unknown>
     if (typeof o.target !== 'string' || typeof o.category !== 'string' || !CATEGORIES.includes(o.category as RaspCategory)) continue
     const d: Dismissed = { target: o.target, category: o.category as RaspCategory }
+    if (typeof o.dismissedAt === 'string') d.dismissedAt = o.dismissedAt
     if (seen.has(identity(d))) continue
     seen.add(identity(d))
     out.push(d)
@@ -163,9 +165,14 @@ export function isDismissed(list: Dismissed[], target: string, category: RaspCat
   return list.some(d => d.target === target && d.category === category)
 }
 
-export function addDismissed(list: Dismissed[], target: string, category: RaspCategory): Dismissed[] {
+export function addDismissed(list: Dismissed[], target: string, category: RaspCategory, now?: string): Dismissed[] {
   if (isDismissed(list, target, category)) return list
-  return [...list, { target, category }]
+  return [...list, now === undefined ? { target, category } : { target, category, dismissedAt: now }]
+}
+
+// Undo of a rejection: drop exactly that (target, category) pair.
+export function removeDismissed(list: Dismissed[], target: string, category: RaspCategory): Dismissed[] {
+  return list.filter(d => !(d.target === target && d.category === category))
 }
 
 // One node can implement several RASP behaviours, so identity is the pair.

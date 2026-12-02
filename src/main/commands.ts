@@ -166,7 +166,7 @@ export function buildCommands(ctx: CommandCtx): CommandMap {
     },
     'suggest.reject': ({ runId, suggestion }: { runId?: number; suggestion: Pick<Suggestion, 'target' | 'category'> }) => {
       const rid = activeRun(runId)
-      const next = addDismissed(loadDismissed(runInfo(rid).file), suggestion.target, suggestion.category)
+      const next = addDismissed(loadDismissed(runInfo(rid).file), suggestion.target, suggestion.category, new Date().toISOString())
       persistDismissed(rid, next)
       return next
     },

@@ -132,6 +132,32 @@ describe('dismissed suggestions', () => {
     const back = parseSidecar(text)
     expect(back.dismissed).toEqual([{ target: 'nat:x', category: 'hook' }])
   })
+  it('round-trips dismissedAt through the sidecar', async () => {
+    const { serializeSidecar, parseSidecar, addDismissed } = await import('@shared/project-store')
+    const d = addDismissed([], 'nat:x', 'hook', '2026-12-02T10:00:00.000Z')
+    expect(d).toEqual([{ target: 'nat:x', category: 'hook', dismissedAt: '2026-12-02T10:00:00.000Z' }])
+    const back = parseSidecar(serializeSidecar({ file: 'r.jsonl', ingestedAt: 'now' }, [], [], {}, d))
+    expect(back.dismissed).toEqual(d)
+  })
+  it('loads an older dismissal without a date', async () => {
+    const { normalizeDismissed } = await import('@shared/project-store')
+    const out = normalizeDismissed([{ target: 'nat:x', category: 'hook' }])
+    expect(out).toEqual([{ target: 'nat:x', category: 'hook' }])
+    expect(out[0]).not.toHaveProperty('dismissedAt')
+  })
+  it('drops a non-string dismissedAt but keeps the entry', async () => {
+    const { normalizeDismissed } = await import('@shared/project-store')
+    expect(normalizeDismissed([{ target: 'nat:x', category: 'hook', dismissedAt: 12 }]))
+      .toEqual([{ target: 'nat:x', category: 'hook' }])
+  })
+  it('removeDismissed removes only that pair', async () => {
+    const { removeDismissed } = await import('@shared/project-store')
+    const list = [
+      { target: 'nat:x', category: 'hook' as const }, { target: 'nat:x', category: 'root' as const },
+      { target: 'nat:y', category: 'hook' as const },
+    ]
+    expect(removeDismissed(list, 'nat:x', 'hook')).toEqual(list.slice(1))
+  })
 })
 
 describe('sidecar schemaVersion', () => {
