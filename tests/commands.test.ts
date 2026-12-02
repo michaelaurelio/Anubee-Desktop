@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildCommands } from '../src/main/commands'
+import { buildCommands, buildSuggestReads, effectiveRules } from '../src/main/commands'
 import { GraphStore } from '../src/main/graph-store'
 
 const LINES = [
@@ -45,5 +45,27 @@ describe('buildCommands', () => {
     const search = { text: '/proc/self' }
     expect(await cmd['graph.search']({ filter: {}, search, page })).toEqual(await store.search({}, search, page))
     expect(await cmd['graph.position']({ filter: {}, id: 2 })).toBe(await store.position({}, 2))
+  })
+})
+
+describe('suggest evidence reads', () => {
+  const READS = ['suggest.index', 'suggest.occurrences', 'suggest.positions', 'graph.eventsByIds']
+
+  it('keeps evidence reads off the control-server map', () => {
+    const cmd = buildCommands({ store: new GraphStore(), runFileOf: () => ({ file: '' }) })
+    for (const n of READS) expect(cmd[n], n).toBeUndefined()
+  })
+
+  it('suggest reads use the effective rules', async () => {
+    const store = new GraphStore()
+    const file = fixture()
+    const { runId } = await store.ingest(file)
+    const ctx = { store, runFileOf: () => ({ file }), userDataDir: () => dir }
+    const reads = buildSuggestReads(ctx)
+    for (const n of READS) expect(typeof reads[n], n).toBe('function')
+    const got = await reads['suggest.index']({ runId })
+    expect(got).toEqual(await store.matchIndex(runId, effectiveRules(ctx, runId)))
+    expect((got as unknown[]).length).toBeGreaterThan(0)
+    await store.close()
   })
 })

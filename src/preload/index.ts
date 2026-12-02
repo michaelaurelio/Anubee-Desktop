@@ -53,6 +53,12 @@ contextBridge.exposeInMainWorld('anubee', {
     ipcRenderer.invoke('graph:nodeOffsets', nodeId, filter, runId),
   suggest: (runId?: number) => ipcRenderer.invoke('rasp:suggest', runId),
   rulesGet: (runId?: number) => ipcRenderer.invoke('rasp:rules:get', runId),
+  suggestIndex: (runId: number) => ipcRenderer.invoke('suggest:index', runId),
+  suggestOccurrences: (runId: number, target: string, category: string, offset: number, limit: number) =>
+    ipcRenderer.invoke('suggest:occurrences', runId, target, category, offset, limit),
+  suggestPositions: (runId: number, target: string, category: string) =>
+    ipcRenderer.invoke('suggest:positions', runId, target, category),
+  eventsByIds: (ids: number[], runId: number) => ipcRenderer.invoke('graph:eventsByIds', ids, runId),
   rulesSave: (scope: 'global' | 'project', ruleScope: RuleScope, runId?: number) =>
     ipcRenderer.invoke('rasp:rules:save', scope, ruleScope, runId),
   rulesPreview: (rule: Rule, runId?: number) => ipcRenderer.invoke('rasp:rules:preview', rule, runId),
