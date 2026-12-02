@@ -529,3 +529,38 @@ export function aggregate(hits: RawHit[]): Suggestion[] {
   }
   return [...rows.values()]
 }
+
+// One (rule, target) pair's matches, as the store's match table reports them:
+// how many occurrences it completed and the completion index of its first.
+export interface MatchGroup {
+  ruleId: string
+  target: string
+  category: RaspCategory
+  occurrences: number
+  firstOcc: number
+}
+
+// The table-backed equivalent of aggregate(applyMinOccurrences(hits, rules)):
+// drop groups under their rule's floor (or whose rule is no longer present),
+// then fold in first-occurrence order so row order, confidence and the
+// rationale join come out exactly as the per-hit fold would produce them.
+export function foldGroups(groups: MatchGroup[], rules: Rule[]): Suggestion[] {
+  const byId = new Map(rules.map(r => [r.id, r]))
+  const kept = groups
+    .filter(g => { const r = byId.get(g.ruleId); return r !== undefined && g.occurrences >= r.minOccurrences })
+    .sort((a, b) => a.firstOcc - b.firstOcc)
+  const rows = new Map<string, Suggestion>()
+  for (const g of kept) {
+    const r = byId.get(g.ruleId)!
+    const key = `${g.target} ${g.category}`
+    let row = rows.get(key)
+    if (!row) {
+      row = { target: g.target, category: g.category, confidence: r.confidence, rationale: r.rationale, occurrences: 0 }
+      rows.set(key, row)
+    }
+    row.occurrences += g.occurrences
+    if (r.confidence > row.confidence) row.confidence = r.confidence
+    if (!row.rationale.includes(r.rationale)) row.rationale += `; ${r.rationale}`
+  }
+  return [...rows.values()]
+}
