@@ -582,7 +582,7 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
   }
 
   function currentOpen(): OpenItem[] { return openItems(all, index, deps.tags(), deps.dismissed()) }
-  function currentReviewed(): ReviewedItem[] { return reviewedItems(deps.tags(), deps.dismissed(), index) }
+  function currentReviewed(): ReviewedItem[] { return reviewedItems(deps.tags(), deps.dismissed(), index, all) }
 
   function paintSkeleton(): void {
     showMessage(null)

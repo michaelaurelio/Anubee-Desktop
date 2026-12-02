@@ -98,3 +98,11 @@ describe('filters', () => {
     ])
   })
 })
+
+describe('reviewed confidence', () => {
+  it('a rejected item takes its confidence from the matching suggestion', () => {
+    const items = reviewedItems([], [{ target: ALL[1].target, category: 'hook', dismissedAt: 'T' }], INDEX, ALL)
+    expect(items[0].confidence).toBe(0.5)
+    expect(applyReviewedFilter(items, { ...DEFAULT_FILTER, minConfidence: 40 })).toHaveLength(1)
+  })
+})

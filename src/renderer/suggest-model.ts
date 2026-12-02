@@ -59,9 +59,12 @@ function byNewest<T extends { at?: string }>(a: T, b: T): number {
 }
 
 // Confirmed (heuristic-sourced tags) and rejected (dismissals) suggestions.
-// Manual tags were never suggestions, so they are not listed.
-export function reviewedItems(tags: Tag[], dismissed: Dismissed[], index: MatchIndexEntry[]): ReviewedItem[] {
+// Manual tags were never suggestions, so they are not listed. A dismissal
+// stores no confidence, so a rejected item takes it from the suggestion it
+// still matches (`all`, the run's suggest() result), else has none.
+export function reviewedItems(tags: Tag[], dismissed: Dismissed[], index: MatchIndexEntry[], all: Suggestion[] = []): ReviewedItem[] {
   const byPair = indexByPair(index)
+  const confOf = new Map(all.map(s => [pairKey(s.target, s.category), s.confidence]))
   const evidence = (target: string, category: RaspCategory): Pick<ReviewedItem, 'occurrences' | 'rules' | 'tids' | 'matched'> => {
     const e = byPair.get(pairKey(target, category))
     return {
@@ -80,6 +83,8 @@ export function reviewedItems(tags: Tag[], dismissed: Dismissed[], index: MatchI
   for (const d of dismissed) {
     const item: ReviewedItem = { target: d.target, category: d.category, state: 'rejected', ...evidence(d.target, d.category) }
     if (d.dismissedAt !== undefined) item.at = d.dismissedAt
+    const conf = confOf.get(pairKey(d.target, d.category))
+    if (conf !== undefined) item.confidence = conf
     out.push(item)
   }
   return out.sort(byNewest)
