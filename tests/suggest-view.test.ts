@@ -319,3 +319,70 @@ describe('evidence pane', () => {
       'No enabled rule matches this target on this run any more, so there are no records to show. The tag is kept.')
   })
 })
+
+describe('record detail', () => {
+  it("explains the selected record's step", async () => {
+    const h = evidenceHarness()
+    await shown(h)
+    await flush()
+    const d = h.host.querySelector('.sx-detail') as HTMLElement
+    expect(d.querySelector('.sx-d-title')?.textContent).toBe('Record #10')
+    expect(d.querySelector('.sx-why-row[data-k="syscall"] .sx-ok')).not.toBeNull()
+    const m = d.querySelector('.sx-why-row[data-k="match"]') as HTMLElement
+    expect(m.textContent).toContain('path_matches maps$')
+    expect(m.querySelector('mark')?.textContent).toBe('maps')
+    expect(m.querySelector('.sx-ok')).not.toBeNull()
+  })
+
+  it('highlights the attributed backtrace frame', async () => {
+    const h = evidenceHarness()
+    await shown(h)
+    await flush()
+    const d = h.host.querySelector('.sx-detail') as HTMLElement
+    expect(d.querySelector('.bt .f.app')?.textContent).toContain('libexample.so!check_env+0x10')
+    expect(d.querySelector('.sx-why-row[data-k="target"]')?.textContent).toContain('innermost app frame #1')
+  })
+
+  it('notes a truncated caller for an unattributed target', async () => {
+    const h = evidenceHarness()
+    await shown(h)
+    ;(h.host.querySelectorAll<HTMLElement>('.sx-row')[2]).click()
+    await flush()
+    expect(h.host.querySelector('.sx-detail .sx-why-row[data-k="target"]')?.textContent).toContain('caller truncated')
+  })
+
+  it('Open in Graph calls deps.openInGraph with the record id', async () => {
+    const h = evidenceHarness()
+    await shown(h)
+    await flush()
+    ;(h.host.querySelector('.sx-detail .sx-open') as HTMLElement).click()
+    await flush()
+    expect(h.deps.openInGraph).toHaveBeenCalledWith(10)
+    expect(h.host.querySelector('.sx-notice')).toBeNull()
+  })
+
+  it('shows the filter-hidden notice and clears on request', async () => {
+    const h = evidenceHarness(4, { openInGraph: vi.fn(async () => ({ hidden: 'syscall:read' })) })
+    await shown(h)
+    await flush()
+    ;(h.host.querySelector('.sx-detail .sx-open') as HTMLElement).click()
+    await flush()
+    const n = h.host.querySelector('.sx-notice') as HTMLElement
+    expect(n.textContent).toContain('Hidden by the current table filter')
+    expect(n.textContent).toContain('syscall:read')
+    ;(n.querySelector('.sx-notice-clear') as HTMLElement).click()
+    await flush()
+    expect(h.deps.clearFilterAndOpen).toHaveBeenCalledWith(10)
+    expect(h.host.querySelector('.sx-notice')).toBeNull()
+  })
+
+  it('renders event values as text', async () => {
+    const evil = vi.fn(async (ids: number[]) => ids.map(id => evt(id, '/data/<img src=x>maps')))
+    const h = evidenceHarness(4, { eventsByIds: evil })
+    await shown(h)
+    await flush()
+    expect(h.host.querySelector('.sx-detail')?.textContent).toContain('/data/<img src=x>maps')
+    expect(h.host.querySelector('.sx-evidence .sx-val')?.textContent).toBe('/data/<img src=x>maps')
+    expect(h.host.querySelector('img')).toBeNull()
+  })
+})

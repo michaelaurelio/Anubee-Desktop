@@ -12,6 +12,7 @@ import {
 } from './suggest-model'
 import { buildFilterPop, type FilterPop } from './suggest-filter-pop'
 import { occurrenceEl, stripTicks, tickEl, tickTitle } from './suggest-evidence-pane'
+import { renderRecordDetail } from './suggest-detail-pane'
 
 // Occurrences fetched per page; the next page loads when the list is scrolled to its end.
 const PAGE = 50
@@ -330,6 +331,7 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
   }
 
   function selectRecord(occ: number, eventId: number): void {
+    if (eventId !== selEvent) notice = null
     selOcc = occ
     selEvent = eventId
     markSelection()
@@ -379,9 +381,38 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
     if (occList.scrollTop + occList.clientHeight >= occList.scrollHeight - 40) void loadMore()
   })
 
-  // ---- detail (Task 12) ------------------------------------------------------
+  // ---- detail -----------------------------------------------------------------
+  // Open in Graph's "hidden by the table filter" answer, for the record it was asked about.
+  let notice: { eventId: number; hidden: string } | null = null
+
   function renderDetail(): void {
-    detail.innerHTML = ''
+    if (!subject || selEvent === null || selOcc === null) { detail.innerHTML = ''; return }
+    const eventId = selEvent
+    const o = occs.find(x => x.occ === selOcc)
+    const st = o?.steps.find(x => x.eventId === eventId)
+    const rule = o ? ruleById(o.ruleId) : undefined
+    renderRecordDetail(detail, {
+      eventId,
+      event: events.get(eventId),
+      step: st !== undefined ? rule?.steps[st.step] : undefined,
+      target: subject.target,
+      hidden: notice?.eventId === eventId ? notice.hidden : null,
+      onOpen: () => { void openInGraph() },
+      onClearAndOpen: () => {
+        notice = null
+        renderDetail()
+        void deps.clearFilterAndOpen(eventId)
+      },
+      onDismissNotice: () => { notice = null; renderDetail() },
+    })
+  }
+
+  async function openInGraph(): Promise<void> {
+    const eventId = selEvent
+    if (eventId === null) return
+    const r = await deps.openInGraph(eventId)
+    notice = r === 'opened' ? null : { eventId, hidden: r.hidden }
+    if (selEvent === eventId) renderDetail()
   }
 
   // ---- helpers ---------------------------------------------------------------

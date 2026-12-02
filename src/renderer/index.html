@@ -601,6 +601,25 @@
       .sx-gap { padding:1px 12px 1px 52px; color:var(--muted); font-size:10px; }
       .sx-nomatch { margin:14px 12px; padding:10px 12px; border:1px dashed var(--border); border-radius:6px; color:var(--muted); font-size:12px; }
       .sx-detail { width:360px; flex:none; display:flex; flex-direction:column; min-height:0; overflow:auto; }
+      .sx-detail .insp-card { margin:8px 12px 0; }
+      .sx-detail .insp-card:last-child { margin-bottom:12px; }
+      .sx-d-head { display:flex; align-items:center; gap:8px; padding:9px 12px; border-bottom:1px solid var(--border-soft); background:var(--panel); flex:none; }
+      .sx-d-title { font:600 12px var(--mono); }
+      .sx-open { display:inline-flex; align-items:center; gap:6px; font-size:11px; padding:3px 9px; }
+      .sx .kbd { font:9.5px var(--mono); border:1px solid var(--border); border-bottom-width:2px; border-radius:3px; padding:0 4px; color:var(--muted); }
+      .sx-sec { padding:8px 12px; border-bottom:1px solid var(--border-soft); }
+      .sx-sec-t { font-size:10px; text-transform:uppercase; letter-spacing:.6px; color:var(--muted); margin-bottom:5px; }
+      .sx-why { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 10px; font:11px var(--mono); }
+      .sx-why-row { display:contents; }
+      .sx-why-k { color:var(--muted); white-space:nowrap; }
+      .sx-why-v { word-break:break-all; }
+      .sx-why-v mark { background:color-mix(in srgb, var(--cat-root) 28%, transparent); color:inherit; border-radius:2px; padding:0 1px; }
+      .sx-ok { color:var(--k-java); font-weight:700; }
+      .sx-bad { color:var(--cat-root); font-weight:700; }
+      .sx-notice { margin:8px 12px 0; padding:8px 10px; border:1px solid var(--accent-bd); background:var(--accent-soft); border-radius:6px; font-size:11.5px; }
+      .sx-notice-t { font-weight:600; margin-bottom:4px; }
+      .sx-notice-f { display:block; font:11px var(--mono); color:var(--muted); word-break:break-all; margin-bottom:6px; }
+      .sx-notice-b { display:flex; gap:6px; }
       /* Rules modal - same card language as the suggestions list */
       .rule-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 4px; border-bottom: 1px solid var(--border-soft); }
       .rule-info { flex: 1 1 auto; min-width: 0; }
