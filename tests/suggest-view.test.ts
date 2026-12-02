@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createSuggestView, type SuggestViewDeps } from '../src/renderer/suggest-view'
-import type { Suggestion } from '../src/shared/rasp-heuristics'
+import type { Rule, Suggestion } from '../src/shared/rasp-heuristics'
+import type { SyscallEvent } from '../src/shared/events'
 import type { Tag, Dismissed } from '../src/shared/project-store'
-import type { MatchIndexEntry } from '../src/shared/suggest-evidence'
+import type { EvidenceOccurrence, MatchIndexEntry, OccurrencePage } from '../src/shared/suggest-evidence'
 
 const ALL: Suggestion[] = [
   { target: 'nat:libexample.so!check_env', category: 'root', confidence: 0.9, rationale: 'r', occurrences: 4 },
@@ -188,5 +189,133 @@ describe('Filter & sort popup', () => {
     expect(funnel(h).classList.contains('active')).toBe(false)
     ;(h.host.querySelector('.sx-tab[data-tab="open"]') as HTMLElement).click()
     expect(funnel(h).classList.contains('active')).toBe(true)
+  })
+})
+
+// ---- evidence fixtures ------------------------------------------------------
+const rule = (id: string, confidence: number, steps: Rule['steps']): Rule => ({
+  id, category: 'root', confidence, rationale: id, enabled: true, source: 'builtin',
+  correlate: 'module+tid', maxGap: 5, mode: 'ordered', minOccurrences: 1, steps,
+})
+const RULES: Rule[] = [
+  rule('root-paths', 0.85, [{ syscalls: ['openat'], field: 'string_args', op: 'path_matches', value: '/su$' }]),
+  rule('root-found', 0.95, [
+    { syscalls: ['openat'], field: 'string_args', op: 'path_matches', value: 'maps$' },
+    { syscalls: ['openat'], field: 'string_args', op: 'path_matches', value: '/su$' },
+  ]),
+]
+
+function evt(id: number, path: string, over: Partial<SyscallEvent> = {}): SyscallEvent {
+  return {
+    type: 'syscall', id, pid: 100, tid: 101, syscall_nr: 56, syscall: 'openat', args: ['0x0'], retval: id % 2 ? 3 : -2,
+    string_args: { '1': path }, fd_args: {}, decoded_args: {},
+    backtrace: [{ frame: 0, addr: '0x1', symbol: 'libc.so!openat+0x8' }, { frame: 1, addr: '0x2', symbol: 'libexample.so!check_env+0x10' }],
+    ...over,
+  } as SyscallEvent
+}
+
+// Occurrence 0 is the two-step root-found sequence, the rest single root-paths hits.
+function occurrencesOf(total: number) {
+  const all: EvidenceOccurrence[] = Array.from({ length: total }, (_, i) => i === 0
+    ? { occ: 0, ruleId: 'root-found', steps: [{ step: 0, eventId: 10, tid: 101, gap: null }, { step: 1, eventId: 14, tid: 101, gap: 1 }] }
+    : { occ: i, ruleId: 'root-paths', steps: [{ step: 0, eventId: 10 + i * 10, tid: 101, gap: null }] })
+  return vi.fn(async (_r: number, _t: string, _c: string, offset: number, limit: number): Promise<OccurrencePage> =>
+    ({ total, items: all.slice(offset, offset + limit) }))
+}
+function positionsOf(total: number) {
+  return vi.fn(async () => ({
+    min: 1, max: 1 + total * 10,
+    points: Array.from({ length: total }, (_, i) => ({ occ: i, eventId: i === 0 ? 10 : 10 + i * 10, tid: 101 })),
+  }))
+}
+const eventsFor = vi.fn(async (ids: number[]) => ids.map(id => evt(id, id === 10 ? '/proc/self/maps' : '/system/xbin/su')))
+
+function evidenceHarness(total = 4, over: Partial<SuggestViewDeps> = {}, state: { tags?: Tag[]; dismissed?: Dismissed[] } = {}): Harness {
+  return harness({ rules: vi.fn(async () => RULES), occurrences: occurrencesOf(total), positions: positionsOf(total), eventsByIds: eventsFor, ...over }, state)
+}
+const flush = () => new Promise(r => setTimeout(r, 0))
+
+describe('evidence pane', () => {
+  it('renders rule breakdown and threads', async () => {
+    const h = evidenceHarness()
+    await shown(h)
+    await flush()
+    const chips = [...h.host.querySelectorAll('.sx-evidence .sx-rule')].map(c => c.textContent)
+    expect(chips).toEqual(['root-paths ×3 · 85%', 'root-found ×1 · 95%'])
+    expect(h.host.querySelector('.sx-evidence .sx-tids')?.textContent).toBe('tid 101')
+    expect(h.host.querySelector('.sx-evidence .sx-ev-target')?.textContent).toBe('nat:libexample.so!check_env')
+  })
+
+  it('places a tick per occurrence and marks the selected one', async () => {
+    const h = evidenceHarness()
+    await shown(h)
+    await flush()
+    const ticks = [...h.host.querySelectorAll<HTMLElement>('.sx-strip .sx-tick')]
+    expect(ticks).toHaveLength(4)
+    expect(ticks[0].classList.contains('cur')).toBe(true)
+    expect(ticks[0].title).toBe('#10 · occurrence 1 · tid 101')
+    expect(ticks[0].classList.contains('cat-root')).toBe(true)
+  })
+
+  it('clicking a tick selects its occurrence', async () => {
+    const h = evidenceHarness()
+    await shown(h)
+    await flush()
+    ;(h.host.querySelectorAll<HTMLElement>('.sx-strip .sx-tick')[2]).click()
+    await flush()
+    const ticks = [...h.host.querySelectorAll<HTMLElement>('.sx-strip .sx-tick')]
+    expect(ticks.findIndex(t => t.classList.contains('cur'))).toBe(2)
+    expect(h.host.querySelector('.sx-rec.sel')?.getAttribute('data-event')).toBe('30')
+  })
+
+  it('buckets ticks beyond the strip width', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(100)
+    const h = evidenceHarness(500)
+    await shown(h)
+    await flush()
+    const n = h.host.querySelectorAll('.sx-strip .sx-tick').length
+    expect(n).toBeGreaterThan(0)
+    expect(n).toBeLessThanOrEqual(100)
+    vi.restoreAllMocks()
+  })
+
+  it('renders steps with step index, gap line and highlighted match', async () => {
+    const h = evidenceHarness()
+    await shown(h)
+    await flush()
+    const first = h.host.querySelector('.sx-occ') as HTMLElement
+    expect(first.querySelector('.sx-occ-head')?.textContent).toBe('occurrence 1 · root-found · tid 101')
+    const recs = [...first.querySelectorAll('.sx-rec')]
+    expect(recs.map(r => r.querySelector('.sx-step')?.textContent)).toEqual(['1/2', '2/2'])
+    expect(first.querySelector('.sx-gap')?.textContent).toBe('↓ 1 rule-relevant event')
+    expect(recs[1].querySelector('mark')?.textContent).toBe('/su')
+    expect(recs[1].querySelector('.sx-val')?.textContent).toBe('/system/xbin/su')
+    expect(recs[0].querySelector('.sx-rv')?.textContent).toBe('-2 ENOENT')
+    const single = h.host.querySelectorAll('.sx-occ')[1]
+    expect(single.querySelector('.sx-step')?.textContent).toBe('1')
+  })
+
+  it('requests occurrences one page at a time', async () => {
+    const occ = occurrencesOf(120)
+    const h = evidenceHarness(120, { occurrences: occ })
+    await shown(h)
+    await flush()
+    expect(occ).toHaveBeenCalledTimes(1)
+    expect(occ.mock.calls[0].slice(3)).toEqual([0, 50])
+    expect(h.host.querySelectorAll('.sx-occ')).toHaveLength(50)
+    h.host.querySelector('.sx-occs')!.dispatchEvent(new Event('scroll'))
+    await flush()
+    expect(occ).toHaveBeenCalledTimes(2)
+    expect(occ.mock.calls[1].slice(3)).toEqual([50, 50])
+    expect(h.host.querySelectorAll('.sx-occ')).toHaveLength(100)
+  })
+
+  it('shows the no-longer-matched notice', async () => {
+    const h = evidenceHarness(4, {}, { tags: [{ target: 'nat:libexample.so!gone', category: 'root', source: 'heuristic', createdAt: '2026-12-01T00:00:00.000Z' }] })
+    await shown(h)
+    ;(h.host.querySelector('.sx-tab[data-tab="reviewed"]') as HTMLElement).click()
+    await flush()
+    expect(h.host.querySelector('.sx-evidence .sx-nomatch')?.textContent).toBe(
+      'No enabled rule matches this target on this run any more, so there are no records to show. The tag is kept.')
   })
 })

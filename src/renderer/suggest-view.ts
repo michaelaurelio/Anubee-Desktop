@@ -5,12 +5,29 @@
 import { targetLabel, type Tag, type Dismissed, type RaspCategory } from '@shared/project-store'
 import type { Rule, Suggestion } from '@shared/rasp-heuristics'
 import type { SyscallEvent } from '@shared/events'
-import type { EvidencePositions, MatchIndexEntry, OccurrencePage } from '@shared/suggest-evidence'
+import type { EvidenceOccurrence, EvidencePositions, MatchIndexEntry, OccurrencePage, RuleCount } from '@shared/suggest-evidence'
 import {
   openItems, reviewedItems, applyOpenFilter, applyReviewedFilter, isDefaultFilter, firedRules, DEFAULT_FILTER,
   type OpenItem, type ReviewedItem, type SuggestFilter,
 } from './suggest-model'
 import { buildFilterPop, type FilterPop } from './suggest-filter-pop'
+import { occurrenceEl, stripTicks, tickEl, tickTitle } from './suggest-evidence-pane'
+
+// Occurrences fetched per page; the next page loads when the list is scrolled to its end.
+const PAGE = 50
+// eventsByIds' per-call cap in main.
+const EVENTS_PER_CALL = 500
+
+// What the evidence pane is showing: one list item, from either tab.
+interface Subject {
+  key: string                 // tab + pair, so the same pair on the other tab reloads
+  target: string
+  category: RaspCategory
+  rules: RuleCount[]
+  tids: number[]
+  matched: boolean
+  state?: ReviewedItem['state']
+}
 
 export interface SuggestViewDeps {
   runId(): number | undefined
@@ -115,6 +132,13 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
   const rows = el('div', 'sx-rows')
   list.append(listHead, rows)
   const evidence = el('div', 'sx-evidence')
+  const evHead = el('div', 'sx-ev-head')
+  const evRules = el('div', 'sx-ev-rules')
+  const stripWrap = el('div', 'sx-strip-wrap')
+  const strip = el('div', 'sx-strip')
+  stripWrap.appendChild(strip)
+  const occList = el('div', 'sx-occs')
+  evidence.append(evHead, evRules, stripWrap, occList)
   const detail = el('div', 'sx-detail')
   body.append(list, evidence, detail)
 
@@ -159,6 +183,207 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
     if (e.key === 'Escape' && pop) { e.stopPropagation(); closePop(); funnel.focus() }
   }
 
+  // ---- evidence ---------------------------------------------------------------
+  let subject: Subject | null = null
+  let occs: EvidenceOccurrence[] = []
+  let occTotal = 0
+  let positions: EvidencePositions | null = null
+  const events = new Map<number, SyscallEvent>()
+  let selOcc: number | null = null
+  let selEvent: number | null = null
+  let evEpoch = 0
+  let evDirty = true          // set by refresh(): the next render re-reads evidence
+  let loadingMore: Promise<void> | null = null
+
+  const ruleById = (id: string): Rule | undefined => rules.find(r => r.id === id)
+
+  async function fetchEvents(items: EvidenceOccurrence[], rid: number): Promise<void> {
+    const ids = [...new Set(items.flatMap(o => o.steps.map(s => s.eventId)))].filter(id => !events.has(id))
+    for (let i = 0; i < ids.length; i += EVENTS_PER_CALL) {
+      for (const e of await deps.eventsByIds(ids.slice(i, i + EVENTS_PER_CALL), rid)) events.set(e.id, e)
+    }
+  }
+
+  function clearEvidence(): void {
+    evEpoch++
+    subject = null
+    occs = []
+    occTotal = 0
+    positions = null
+    selOcc = null
+    selEvent = null
+    evHead.innerHTML = ''
+    evRules.innerHTML = ''
+    strip.innerHTML = ''
+    stripWrap.classList.add('hidden')
+    occList.innerHTML = ''
+    renderDetail()
+  }
+
+  // Point the evidence pane at `next`, re-reading only when the subject changed
+  // or a refresh marked the data stale. A refresh keeps the selected record when
+  // its occurrence is still in the first page.
+  function syncEvidence(next: Subject | null): void {
+    if (next === null) { clearEvidence(); return }
+    if (subject && subject.key === next.key && !evDirty) { subject = next; paintHead(); return }
+    const keep = subject && subject.key === next.key ? { occ: selOcc, event: selEvent } : null
+    evDirty = false
+    void loadEvidence(next, keep)
+  }
+
+  async function loadEvidence(next: Subject, keep: { occ: number | null; event: number | null } | null): Promise<void> {
+    const my = ++evEpoch
+    subject = next
+    occs = []
+    occTotal = 0
+    positions = null
+    events.clear()
+    loadingMore = null
+    selOcc = null
+    selEvent = null
+    paintHead()
+    strip.innerHTML = ''
+    occList.innerHTML = ''
+    renderDetail()
+    if (!next.matched) {
+      stripWrap.classList.add('hidden')
+      occList.appendChild(el('div', 'sx-nomatch',
+        'No enabled rule matches this target on this run any more, so there are no records to show. ' +
+        (next.state === 'rejected' ? 'The dismissal is kept.' : 'The tag is kept.')))
+      return
+    }
+    stripWrap.classList.remove('hidden')
+    const rid = runId
+    if (rid === undefined) return
+    try {
+      const [page, pos] = await Promise.all([
+        deps.occurrences(rid, next.target, next.category, 0, PAGE),
+        deps.positions(rid, next.target, next.category),
+      ])
+      await fetchEvents(page.items, rid)
+      if (my !== evEpoch) return
+      occs = page.items
+      occTotal = page.total
+      positions = pos
+    } catch (e) {
+      if (my !== evEpoch) return
+      console.error('suggestions: evidence read failed', e)
+      occList.appendChild(el('div', 'sx-empty', 'Could not read the records for this suggestion.'))
+      return
+    }
+    const kept = keep?.occ !== null && keep?.occ !== undefined ? occs.find(o => o.occ === keep.occ) : undefined
+    const first = kept ?? occs[0]
+    if (first) {
+      selOcc = first.occ
+      selEvent = kept && keep?.event !== null && first.steps.some(s => s.eventId === keep?.event)
+        ? keep!.event : first.steps[0]?.eventId ?? null
+    }
+    paintStrip()
+    appendOccurrences(occs, 0)
+    markSelection()
+    renderDetail()
+  }
+
+  function paintHead(): void {
+    evHead.innerHTML = ''
+    evRules.innerHTML = ''
+    if (!subject) return
+    evHead.append(chip(subject.category), el('span', 'sx-ev-target', targetLabel(subject.target)), el('span', 'sx-grow'))
+    evHead.appendChild(el('span', 'sx-ev-actions'))
+    for (const r of subject.rules) {
+      const rule = ruleById(r.ruleId)
+      evRules.appendChild(el('span', 'sx-rule', `${r.ruleId} ×${r.occurrences}${rule ? ` · ${pct(rule.confidence)}` : ''}`))
+    }
+    if (subject.tids.length) evRules.appendChild(el('span', 'sx-tids', `tid ${subject.tids.join(', ')}`))
+  }
+
+  function paintStrip(): void {
+    strip.innerHTML = ''
+    if (!positions || !subject) return
+    const ticks = stripTicks(positions, strip.clientWidth || 600)
+    const curIndex = positions.points.findIndex(p => p.occ === selOcc)
+    for (const t of ticks) {
+      const p = positions.points[t.index]
+      const cur = curIndex >= t.index && curIndex <= t.index + t.more
+      const tick = tickEl(t, subject.category, tickTitle(p.eventId, t.index + 1, p.tid, t.more), cur)
+      tick.onclick = () => { void selectOccurrenceAt(t.index) }
+      strip.appendChild(tick)
+    }
+  }
+
+  function appendOccurrences(items: EvidenceOccurrence[], startIndex: number): void {
+    items.forEach((o, i) => {
+      const box = occurrenceEl(o, startIndex + i + 1, ruleById(o.ruleId), events)
+      for (const r of box.querySelectorAll<HTMLElement>('.sx-rec')) {
+        r.onclick = () => selectRecord(Number(r.dataset.occ), Number(r.dataset.event))
+      }
+      occList.appendChild(box)
+    })
+  }
+
+  function markSelection(): void {
+    for (const r of occList.querySelectorAll<HTMLElement>('.sx-rec')) {
+      r.classList.toggle('sel', Number(r.dataset.occ) === selOcc && Number(r.dataset.event) === selEvent)
+    }
+    for (const b of occList.querySelectorAll<HTMLElement>('.sx-occ')) b.classList.toggle('sel', Number(b.dataset.occ) === selOcc)
+    paintStrip()
+  }
+
+  function selectRecord(occ: number, eventId: number): void {
+    selOcc = occ
+    selEvent = eventId
+    markSelection()
+    occList.querySelector<HTMLElement>('.sx-rec.sel')?.scrollIntoView?.({ block: 'nearest' })
+    renderDetail()
+  }
+
+  function loadMore(): Promise<void> {
+    if (loadingMore) return loadingMore
+    if (!subject || runId === undefined || occs.length >= occTotal) return Promise.resolve()
+    const my = evEpoch
+    const rid = runId
+    const s = subject
+    const start = occs.length
+    loadingMore = (async () => {
+      try {
+        const page = await deps.occurrences(rid, s.target, s.category, start, PAGE)
+        await fetchEvents(page.items, rid)
+        if (my !== evEpoch) return
+        occs = occs.concat(page.items)
+        occTotal = page.total
+        appendOccurrences(page.items, start)
+        markSelection()
+      } catch (e) {
+        console.error('suggestions: evidence page failed', e)
+      } finally {
+        if (my === evEpoch) loadingMore = null
+      }
+    })()
+    return loadingMore
+  }
+
+  // A strip tick can point past the loaded pages; load up to it first.
+  async function selectOccurrenceAt(index: number): Promise<void> {
+    const my = evEpoch
+    while (occs.length <= index && occs.length < occTotal && my === evEpoch) {
+      const before = occs.length
+      await loadMore()
+      if (occs.length === before) break
+    }
+    if (my !== evEpoch) return
+    const o = occs[index]
+    if (o) selectRecord(o.occ, o.steps[0].eventId)
+  }
+
+  occList.addEventListener('scroll', () => {
+    if (occList.scrollTop + occList.clientHeight >= occList.scrollHeight - 40) void loadMore()
+  })
+
+  // ---- detail (Task 12) ------------------------------------------------------
+  function renderDetail(): void {
+    detail.innerHTML = ''
+  }
+
   // ---- helpers ---------------------------------------------------------------
   function showMessage(text: string | null): void {
     message.classList.toggle('hidden', text === null)
@@ -184,13 +409,12 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
       r.append(a, b)
       rows.appendChild(r)
     }
-    evidence.innerHTML = ''
-    detail.innerHTML = ''
+    clearEvidence()
   }
 
   // ---- render ----------------------------------------------------------------
   function render(): void {
-    if (runId === undefined) { showMessage('Please load a run first.'); return }
+    if (runId === undefined) { showMessage('Please load a run first.'); clearEvidence(); return }
     showMessage(null)
     const open = currentOpen()
     const reviewed = currentReviewed()
@@ -218,6 +442,7 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
         ? 'No open suggestions - the rules found nothing on this run, or every suggestion has been reviewed.'
         : 'No suggestion matches the current filter.'))
       selected.open = null
+      syncEvidence(null)
       return
     }
     const keys = shown.map(i => pairKey(i.s.target, i.s.category))
@@ -234,6 +459,7 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
       r.onclick = () => select('open', key)
       rows.appendChild(r)
     }
+    syncEvidence(subjectOf())
   }
 
   function renderReviewedList(reviewed: ReviewedItem[]): void {
@@ -245,6 +471,7 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
         ? 'Nothing reviewed yet. Confirmed and rejected suggestions appear here.'
         : 'No reviewed item matches the current filter.'))
       selected.reviewed = null
+      syncEvidence(null)
       return
     }
     const keys = shown.map(i => pairKey(i.target, i.category))
@@ -263,11 +490,25 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
       r.onclick = () => select('reviewed', key)
       rows.appendChild(r)
     }
+    syncEvidence(subjectOf())
   }
 
   function select(t: Tab, key: string): void {
     selected[t] = key
     for (const r of rows.querySelectorAll<HTMLElement>('.sx-row')) r.classList.toggle('sel', r.dataset.key === key)
+    syncEvidence(subjectOf())
+  }
+
+  // The selected list item of the current tab, as an evidence subject.
+  function subjectOf(): Subject | null {
+    const key = selected[tab]
+    if (key === null) return null
+    if (tab === 'open') {
+      const i = currentOpen().find(x => pairKey(x.s.target, x.s.category) === key)
+      return i ? { key: `open\u0000${key}`, target: i.s.target, category: i.s.category, rules: i.rules, tids: i.tids, matched: true } : null
+    }
+    const r = currentReviewed().find(x => pairKey(x.target, x.category) === key)
+    return r ? { key: `reviewed\u0000${key}`, target: r.target, category: r.category, rules: r.rules, tids: r.tids, matched: r.matched, state: r.state } : null
   }
 
   // ---- api -------------------------------------------------------------------
@@ -284,6 +525,7 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
       all = s
       index = ix
       rules = rs
+      evDirty = true
     } catch (e) {
       if (my !== epoch) return
       console.error('suggestions: refresh failed', e)
@@ -304,6 +546,8 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
     filters.reviewed = { ...DEFAULT_FILTER }
     selected.open = null
     selected.reviewed = null
+    clearEvidence()
+    evDirty = true
   }
 
   // Keys and refreshes only run while the view is on screen; showView calls
