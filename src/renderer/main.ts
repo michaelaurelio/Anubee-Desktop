@@ -7,7 +7,7 @@ import { renderTable } from './table'
 import { serializeLayout, parseLayout, columnCatalogue, engineColumnKeys, engineDefaultColumns, type ColumnLayout, type ColumnKey } from './columns'
 import { applyWidths, nextWidth } from './column-resize'
 import { clampPosition, pageOffsetFor, lastPageOffset, wireRangeEdit, renderPager, flashTableRow } from './table-pager'
-import { currentFilter, currentFilterText, wireFilterControls, setTagResolver } from './filter-controls'
+import { currentFilter, currentFilterText, wireFilterControls, setTagResolver, clearFilters } from './filter-controls'
 import { buildViewSnapshot } from './view-snapshot'
 import { resolveTagTargets } from '@shared/tag-targets'
 import { showNodeInspector, showRecordDetail, showFuncsNodeInspector, showFuncsRecordDetail, type InspectorPage } from './inspector'
@@ -718,8 +718,8 @@ const suggestView: SuggestViewApi = createSuggestView(document.getElementById('s
     }
     afterReview()
   },
-  openInGraph: async () => 'opened',
-  clearFilterAndOpen: async () => {},
+  openInGraph: id => openRecordInGraph(id),
+  clearFilterAndOpen: id => clearFilterAndOpen(id),
 })
 function afterReview(): void {
   redrawBadges()
@@ -1422,6 +1422,44 @@ const jumpToRecord = makeRecordJump({
   // (Run, Libraries), must not page, select or pull the user to the graph.
   canSelect: () => isSearchPopupOpen() && !hidesTable(currentView),
 })
+// Open in Graph from the Suggestions view: page the table to the record and
+// select it, which draws the graph and lights the record's own path. Its own
+// jump instance, gated on the graph view rather than the search popup.
+const jumpFromSuggest = makeRecordJump({
+  position: id => window.anubee.position(tableFilter, id, activeRunId),
+  total: () => tableTotal,
+  offset: () => (tableOffset === renderedOffset ? renderedOffset : NaN),
+  pageSize: TABLE_PAGE,
+  goTo: async o => { tableOffset = o; await pageTable() },
+  rows: () => tableRows,
+  select: (row, i) => {
+    void selectRow(row)
+    const scroll = document.querySelector<HTMLElement>('#table .table-scroll')
+    if (scroll) flashTableRow(scroll, i)
+  },
+  canSelect: () => currentView === 'graph',
+})
+
+// The table's filter is the analyst's; a record it hides is reported back to
+// the Suggestions view (which offers to clear it) rather than cleared here.
+async function openRecordInGraph(eventId: number): Promise<'opened' | { hidden: string }> {
+  if (activeRunId === undefined) return 'opened'
+  const pos = await window.anubee.position(tableFilter, eventId, activeRunId)
+  if (!pos) return { hidden: tableFilterText }
+  showView('graph')
+  const ok = await jumpFromSuggest(eventId)
+  if (ok === false) errorToast(`Record #${eventId} could not be opened in the table.`)
+  return 'opened'
+}
+
+async function clearFilterAndOpen(eventId: number): Promise<void> {
+  let refreshed: Promise<void> = Promise.resolve()
+  clearFilters(() => { refreshed = refreshTable() })
+  await refreshed
+  const r = await openRecordInGraph(eventId)
+  if (r !== 'opened') errorToast(`Record #${eventId} is not in the table.`)
+}
+
 wireSearchPopup({
   run: (q, page) => window.anubee.search(tableFilter, q, page, activeRunId),
   jump: jumpToRecord,

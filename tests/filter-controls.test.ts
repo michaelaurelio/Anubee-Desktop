@@ -232,3 +232,21 @@ describe('currentFilterText', () => {
     expect(currentFilterText()).toBe('')
   })
 })
+
+describe('clearFilters', () => {
+  it('clearFilters empties chips and text and refreshes once', async () => {
+    const { clearFilters } = await import('../src/renderer/filter-controls')
+    const { input } = setup()
+    type(input, 'syscall:openat')
+    key(input, ' ')
+    type(input, '/proc/self')
+    expect(currentFilterText()).toBe('syscall:openat /proc/self')
+    const refresh = vi.fn()
+    clearFilters(refresh)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(document.querySelectorAll('#omni-chips .chip')).toHaveLength(0)
+    expect(input.value).toBe('')
+    expect(currentFilter()).toEqual({})
+    expect(currentFilterText()).toBe('')
+  })
+})
