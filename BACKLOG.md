@@ -34,6 +34,16 @@ per-run DuckDB match table. See `DOCUMENTATION.md`'s "The match table" and
 - **Test gaps:** failed-build cleanup after rows were already appended (the
   current test fails on the first query), and a concurrent read with different
   rules waiting for a running build and then rebuilding.
+- **Rule regexes are not checked for catastrophic backtracking (ReDoS).**
+  `validateRule` checks only that a pattern compiles and avoids lookaround and
+  backreferences. A pattern like `(a+)+$` from a shared project sidecar or MCP
+  `rasp_rules_save`, run on hostile event text, can stall the main-process
+  matcher (`matchOne`) and now also the renderer's explanation (`explainStep`).
+  Fix: reject nested or ambiguous quantifiers at validation (safe-regex style),
+  or use RE2 on the JS side.
+- **Some evidence IPC responses are unbounded in size.** `matchPositions` returns
+  one point per occurrence and `matchIndex` every tid; only the renderer calls
+  them. Fix: bucket the strip points server-side to a renderer-supplied width.
 
 ## Shipped (2026-11-29) - Run tab (mod runs)
 
