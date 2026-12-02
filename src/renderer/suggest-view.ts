@@ -7,9 +7,10 @@ import type { Rule, Suggestion } from '@shared/rasp-heuristics'
 import type { SyscallEvent } from '@shared/events'
 import type { EvidencePositions, MatchIndexEntry, OccurrencePage } from '@shared/suggest-evidence'
 import {
-  openItems, reviewedItems, applyOpenFilter, applyReviewedFilter, DEFAULT_FILTER,
+  openItems, reviewedItems, applyOpenFilter, applyReviewedFilter, isDefaultFilter, firedRules, DEFAULT_FILTER,
   type OpenItem, type ReviewedItem, type SuggestFilter,
 } from './suggest-model'
+import { buildFilterPop, type FilterPop } from './suggest-filter-pop'
 
 export interface SuggestViewDeps {
   runId(): number | undefined
@@ -47,6 +48,17 @@ const pct = (c: number): string => `${Math.round(c * 100)}%`
 const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`
 export const pairKey = (target: string, category: string): string => `${target}\u0000${category}`
 
+const SVG_NS = 'http://www.w3.org/2000/svg'
+function icon(id: string): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg')
+  svg.setAttribute('class', 'ic')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  const use = document.createElementNS(SVG_NS, 'use')
+  use.setAttribute('href', `#${id}`)
+  svg.appendChild(use)
+  return svg
+}
+
 function chip(category: RaspCategory): HTMLElement {
   return el('span', `cat-chip cat-${category}`, category.toUpperCase())
 }
@@ -77,7 +89,7 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
     const b = el('button', 'sx-tab')
     b.dataset.tab = t
     b.append(el('span', 'sx-tab-l', label), el('span', 'sx-n', '0'))
-    b.onclick = () => { if (tab !== t) { tab = t; render() } }
+    b.onclick = () => { if (tab !== t) { closePop(); tab = t; render() } }
     return b
   }
   const openTab = tabBtn('open', 'Open')
@@ -93,7 +105,13 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
   const listHead = el('div', 'sx-list-head')
   const listTitle = el('span', 'sx-title')
   const listCount = el('span', 'sx-count')
-  listHead.append(listTitle, listCount, el('span', 'sx-grow'))
+  const funnel = el('button', 'sx-funnel')
+  funnel.type = 'button'
+  funnel.title = 'Filter & sort (f)'
+  funnel.setAttribute('aria-label', 'Filter and sort')
+  funnel.appendChild(icon('i-funnel'))
+  funnel.onclick = () => { if (pop) closePop(); else openPop() }
+  listHead.append(listTitle, listCount, el('span', 'sx-grow'), funnel)
   const rows = el('div', 'sx-rows')
   list.append(listHead, rows)
   const evidence = el('div', 'sx-evidence')
@@ -102,6 +120,44 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
 
   const message = el('div', 'sx-message hidden')
   host.append(top, body, message)
+
+  // ---- filter popup ------------------------------------------------------------
+  let pop: FilterPop | null = null
+  let shownCount = { shown: 0, total: 0 }
+
+  function openPop(): void {
+    if (pop || runId === undefined) return
+    const t = tab
+    pop = buildFilterPop({
+      tab: t,
+      filter: () => filters[t],
+      set: f => { filters[t] = f; render(); pop?.sync() },
+      rules: firedRules(index),
+      count: () => shownCount,
+    })
+    list.appendChild(pop.el)
+    funnel.classList.add('open')
+    document.addEventListener('mousedown', onOutside, true)
+    document.addEventListener('keydown', onPopKey, true)
+  }
+
+  function closePop(): void {
+    if (!pop) return
+    pop.el.remove()
+    pop = null
+    funnel.classList.remove('open')
+    document.removeEventListener('mousedown', onOutside, true)
+    document.removeEventListener('keydown', onPopKey, true)
+  }
+
+  function onOutside(e: MouseEvent): void {
+    const t = e.target as Node
+    if (pop && !pop.el.contains(t) && !funnel.contains(t)) closePop()
+  }
+
+  function onPopKey(e: KeyboardEvent): void {
+    if (e.key === 'Escape' && pop) { e.stopPropagation(); closePop(); funnel.focus() }
+  }
 
   // ---- helpers ---------------------------------------------------------------
   function showMessage(text: string | null): void {
@@ -147,6 +203,7 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
     barFill.style.width = total === 0 ? '0%' : `${(reviewed.length / total) * 100}%`
 
     listTitle.textContent = tab === 'open' ? 'Suggestions' : 'Reviewed'
+    funnel.classList.toggle('active', !isDefaultFilter(filters[tab]))
     rows.innerHTML = ''
     if (tab === 'open') renderOpenList(open)
     else renderReviewedList(reviewed)
@@ -154,6 +211,7 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
 
   function renderOpenList(open: OpenItem[]): void {
     const shown = applyOpenFilter(open, filters.open)
+    shownCount = { shown: shown.length, total: open.length }
     listCount.textContent = shown.length === open.length ? String(open.length) : `${shown.length} of ${open.length}`
     if (shown.length === 0) {
       rows.appendChild(el('div', 'sx-empty', open.length === 0
@@ -180,6 +238,7 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
 
   function renderReviewedList(reviewed: ReviewedItem[]): void {
     const shown = applyReviewedFilter(reviewed, filters.reviewed)
+    shownCount = { shown: shown.length, total: reviewed.length }
     listCount.textContent = shown.length === reviewed.length ? String(reviewed.length) : `${shown.length} of ${reviewed.length}`
     if (shown.length === 0) {
       rows.appendChild(el('div', 'sx-empty', reviewed.length === 0
@@ -235,6 +294,7 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
   }
 
   function reset(): void {
+    closePop()
     epoch++
     tab = 'open'
     all = []
@@ -248,7 +308,10 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
 
   // Keys and refreshes only run while the view is on screen; showView calls
   // refresh() right after activating it.
-  function setActive(on: boolean): void { active = on }
+  function setActive(on: boolean): void {
+    active = on
+    if (!on) closePop()
+  }
 
   return { refresh, reset, setActive }
 }

@@ -113,3 +113,80 @@ describe('Suggestions view shell', () => {
     expect(h.host.querySelector('.sx-list-head .sx-title')?.textContent).toBe('Reviewed')
   })
 })
+
+describe('Filter & sort popup', () => {
+  const funnel = (h: Harness) => h.host.querySelector('.sx-funnel') as HTMLButtonElement
+  const openPop = (h: Harness) => { funnel(h).click(); return h.host.querySelector('.sx-pop') as HTMLElement }
+
+  it('funnel is plain by default and outlined after a category toggle', async () => {
+    const h = harness()
+    await shown(h)
+    expect(funnel(h).classList.contains('active')).toBe(false)
+    const pop = openPop(h)
+    ;(pop.querySelector('.sx-tog[data-cat="hook"]') as HTMLElement).click()
+    expect(funnel(h).classList.contains('active')).toBe(true)
+    expect(h.host.querySelectorAll('.sx-row')).toHaveLength(2)
+  })
+
+  it('funnel returns to plain after Reset', async () => {
+    const h = harness()
+    await shown(h)
+    const pop = openPop(h)
+    ;(pop.querySelector('.sx-tog[data-cat="hook"]') as HTMLElement).click()
+    ;(pop.querySelector('.sx-reset') as HTMLElement).click()
+    expect(funnel(h).classList.contains('active')).toBe(false)
+    expect(h.host.querySelectorAll('.sx-row')).toHaveLength(3)
+  })
+
+  it('a sort change alone outlines the funnel', async () => {
+    const h = harness()
+    await shown(h)
+    const pop = openPop(h)
+    const radio = pop.querySelector('input[name="sx-sort"][value="occurrences"]') as HTMLInputElement
+    radio.checked = true
+    radio.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(funnel(h).classList.contains('active')).toBe(true)
+    expect(h.host.querySelector('.sx-row .sx-target')?.textContent).toBe('nat:libexample.so!scan_maps')
+    expect(h.host.querySelector('.sx-list-head .sx-count')?.textContent).toBe('3')
+  })
+
+  it('rule search narrows the rule list', async () => {
+    const h = harness()
+    await shown(h)
+    const pop = openPop(h)
+    expect(pop.querySelectorAll('.sx-rule-opt')).toHaveLength(4)
+    const search = pop.querySelector('.sx-rule-search') as HTMLInputElement
+    search.value = 'root'
+    search.dispatchEvent(new Event('input', { bubbles: true }))
+    const ids = [...pop.querySelectorAll<HTMLElement>('.sx-rule-opt')].map(o => o.dataset.rule)
+    expect(ids).toEqual(['root-found', 'root-paths'])
+  })
+
+  it('list head shows "N of M" when filtered', async () => {
+    const h = harness()
+    await shown(h)
+    const pop = openPop(h)
+    const opt = pop.querySelector('.sx-rule-opt[data-rule="hook-maps-open"] input') as HTMLInputElement
+    opt.click()
+    expect(h.host.querySelector('.sx-list-head .sx-count')?.textContent).toBe('2 of 3')
+    expect(pop.querySelector('.sx-pop-count')?.textContent).toBe('2 of 3 shown')
+  })
+
+  it('State section appears only on Reviewed', async () => {
+    const h = harness()
+    await shown(h)
+    expect(openPop(h).querySelector('.sx-tog[data-state]')).toBeNull()
+    ;(h.host.querySelector('.sx-tab[data-tab="reviewed"]') as HTMLElement).click()
+    expect(openPop(h).querySelectorAll('.sx-tog[data-state]')).toHaveLength(2)
+  })
+
+  it('tabs keep separate filters', async () => {
+    const h = harness()
+    await shown(h)
+    ;(openPop(h).querySelector('.sx-tog[data-cat="hook"]') as HTMLElement).click()
+    ;(h.host.querySelector('.sx-tab[data-tab="reviewed"]') as HTMLElement).click()
+    expect(funnel(h).classList.contains('active')).toBe(false)
+    ;(h.host.querySelector('.sx-tab[data-tab="open"]') as HTMLElement).click()
+    expect(funnel(h).classList.contains('active')).toBe(true)
+  })
+})
