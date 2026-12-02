@@ -7,13 +7,22 @@
 import { _electron as electron } from 'playwright'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shots = resolve(root, 'screenshots')
 mkdirSync(shots, { recursive: true })
-const fixture = resolve(root, 'tests/fixtures/detector_snap.jsonl')
+// The app writes a run's sidecar (<run>.anubee-desktop.json) whenever a tag is
+// saved, confirmed or rejected, recording the run's absolute path. Load a temp
+// copy of the fixture, never the tracked file, so a run of this harness cannot
+// rewrite the tracked sidecar with this machine's paths.
+const fixtureSrc = resolve(root, 'tests/fixtures/detector_snap.jsonl')
+const fixtureDir = mkdtempSync(resolve(tmpdir(), 'anubee-desktop-fixture-'))
+const fixture = resolve(fixtureDir, 'detector_snap.jsonl')
+for (const ext of ['', '.anubee-desktop.json', '.stacks']) {
+  if (existsSync(fixtureSrc + ext)) copyFileSync(fixtureSrc + ext, fixture + ext)
+}
 
 // Fresh userData dir per run: otherwise localStorage (panel widths, theme) persists
 // across invocations and the resize-drag step below can start already clamped at
@@ -336,14 +345,12 @@ if (!catChipOk) throw new Error('rules modal did not render an uppercase .cat-ch
 await shot('07-rules-modal.png')
 await win.keyboard.press('Escape')
 
-// 6b. Suggestions opens as a centered modal with Confirm / Reject rows.
-await win.click('#suggest-btn')
-await win.waitForSelector('.modal-backdrop .modal-body .sug-row', { timeout: 5000 })
-const suggestModal = await win.evaluate(() => document.querySelector('.modal-head .modal-title')?.textContent === 'Suggestions')
-if (!suggestModal) throw new Error('Suggestions did not open in a modal')
+// 6b. Suggestions is a full-screen view from the rail, list | evidence | detail.
+await win.click('#tab-suggest')
+await win.waitForSelector('#suggest:not(.hidden) .sx-row', { timeout: 5000 })
 await win.waitForTimeout(200)
 await shot('06b-suggestions.png')
-await win.keyboard.press('Escape')
+await win.click('#tab-graph')
 
 // 6c. Capture as a centered modal, opened directly from its rail button (the
 // rail shell has no File menu to open first).
@@ -683,11 +690,13 @@ if (!dismissed) throw new Error("save-on-close modal had no Don't Save button")
 // "Don't Save" answers the confirm with 'close', so main quits the window itself.
 await app.waitForEvent('close')
 
-// Clean up the main temp userData directory
-try {
-  rmSync(userDataDir, { recursive: true, force: true })
-} catch (e) {
-  console.warn('Failed to clean up temp directory:', e.message)
+// Clean up the main temp userData directory and the fixture copy
+for (const d of [userDataDir, fixtureDir]) {
+  try {
+    rmSync(d, { recursive: true, force: true })
+  } catch (e) {
+    console.warn('Failed to clean up temp directory:', e.message)
+  }
 }
 
 console.log('done')

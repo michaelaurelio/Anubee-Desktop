@@ -112,4 +112,13 @@ describe('TOOLS', () => {
     expect(schema.safeParse([{ target: 't', category: 'root', offset: '0x10' }]).success).toBe(false)
     expect(schema.parse([{ target: 't', category: 'root' }])).toStrictEqual([{ target: 't', category: 'root' }])
   })
+  it('dismissed_save keeps a dismissal date', () => {
+    const schema = TOOLS.find((x) => x.name === 'dismissed_save')!.inputSchema.dismissed as any
+    const d = [{ target: 't', category: 'root', dismissedAt: '2026-12-02T10:00:00.000Z' }]
+    expect(schema.parse(d)).toStrictEqual(d)
+    expect(schema.safeParse([{ target: 't', category: 'root', dismissedAt: 5 }]).success).toBe(false)
+    for (const bad of ['not-a-date', '2026-12-02', 'x'.repeat(1000)]) {
+      expect(schema.safeParse([{ target: 't', category: 'root', dismissedAt: bad }]).success, bad.slice(0, 20)).toBe(false)
+    }
+  })
 })

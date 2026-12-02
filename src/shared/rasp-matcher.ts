@@ -21,6 +21,14 @@ export interface RawHit {
   rationale: string
 }
 
+// One step of a completed occurrence: which rule step the event satisfied, the
+// event itself, and how many rule-relevant key-local events fell between it and
+// the previous matched step (null for the first).
+export interface MatchStep { step: number; eventId: number; tid: number; gap: number | null }
+
+// A completed occurrence with its evidence, steps in match order.
+export interface Occurrence extends RawHit { steps: MatchStep[] }
+
 // Composite map keys. NUL cannot occur in a rule id, a correlate mode or a node
 // id, so no two distinct pairs can collide (a rule id may contain a space).
 const KEY_SEP = '\u0000'
@@ -37,6 +45,7 @@ interface PartialMatch {
   maxGap: number        // its rule's maxGap, so a sweep needs no rule lookup
   dead: boolean         // already retired; its slot in the age queue is stale
   target: string | null // null until emit() resolves it to the synthetic target
+  steps: MatchStep[]    // evidence so far, in match order
 }
 
 // Sweep at most once every this many push() calls so `partials` cannot grow
@@ -87,7 +96,7 @@ export interface SequenceMatcherOptions {
 // are reclaimed by the periodic sweep, which is throttled so a saturated cap
 // costs O(1) per event rather than O(cap).
 export class SequenceMatcher {
-  private hits: RawHit[] = []
+  private hits: Occurrence[] = []
   private dropped = 0
   private live = 0
   private pushes = 0
@@ -166,10 +175,11 @@ export class SequenceMatcher {
             if (r.mode === 'ordered') {
               if (matchOne(r.steps[p.nextStep], e)) {
                 advanced = true
+                p.steps.push({ step: p.nextStep, eventId: e.id, tid: e.tid, gap: n - p.atCount - 1 })
                 p.nextStep++
                 p.atCount = n
                 if (p.nextStep === r.steps.length) {
-                  this.emit(r, p.target)
+                  this.emit(r, p.target, p.steps)
                   this.retire(p)
                   drop = true
                 }
@@ -182,11 +192,12 @@ export class SequenceMatcher {
                 if (p.done[s]) continue
                 if (!matchOne(r.steps[s], e)) continue
                 advanced = true
+                p.steps.push({ step: s, eventId: e.id, tid: e.tid, gap: n - p.atCount - 1 })
                 p.done[s] = true
                 p.left--
                 p.atCount = n
                 if (p.left === 0) {
-                  this.emit(r, p.target)
+                  this.emit(r, p.target, p.steps)
                   this.retire(p)
                   drop = true
                 }
@@ -244,7 +255,7 @@ export class SequenceMatcher {
       const p: PartialMatch = {
         nextStep: 1, done, left: r.steps.length - 1,
         atCount: n, stream: sk, pk, maxGap: r.maxGap, dead: false,
-        target,
+        target, steps: [{ step: first, eventId: e.id, tid: e.tid, gap: null }],
       }
       const open = this.partials.get(pk) ?? []
       open.push(p)
@@ -258,7 +269,7 @@ export class SequenceMatcher {
   private emitSingle(r: Rule, e: SyscallEvent): void {
     if (!matchOne(r.steps[0], e)) return
     const a = attributionOf(e, this.paths)
-    this.emit(r, a.kind === 'unattributed' ? null : a.id)
+    this.emit(r, a.kind === 'unattributed' ? null : a.id, [{ step: 0, eventId: e.id, tid: e.tid, gap: null }])
   }
 
   // Remove a partial from the live accounting. Its caller drops it from its list;
@@ -312,16 +323,24 @@ export class SequenceMatcher {
 
   // The single place a null target is resolved, so RawHit.target is always an
   // id: the rule's category is only known here, not where the event was matched.
-  private emit(r: Rule, target: string | null): void {
+  private emit(r: Rule, target: string | null, steps: MatchStep[]): void {
     this.hits.push({
       ruleId: r.id, target: target ?? unattributedId(r.category),
-      category: r.category, confidence: r.confidence, rationale: r.rationale,
+      category: r.category, confidence: r.confidence, rationale: r.rationale, steps,
     })
   }
 
-  finish(): { hits: RawHit[]; dropped: number } {
-    // Copy: a caller polling finish() per page must not see its earlier result
-    // mutate as later pushes land.
+  // Hand over the occurrences completed since the last drain() and forget them,
+  // so a store driving the matcher page by page never accumulates the hit list.
+  drain(): Occurrence[] {
+    const out = this.hits
+    this.hits = []
+    return out
+  }
+
+  // Occurrences not yet drained, plus the drop count. Copy: a caller polling
+  // finish() per page must not see its earlier result mutate as later pushes land.
+  finish(): { hits: Occurrence[]; dropped: number } {
     return { hits: [...this.hits], dropped: this.dropped }
   }
 }
@@ -329,7 +348,7 @@ export class SequenceMatcher {
 // One-shot wrapper. The store drives SequenceMatcher page by page instead.
 export function matchSequences(
   rules: Rule[], events: Iterable<SyscallEvent>, cap?: number, opts: SequenceMatcherOptions = {},
-): { hits: RawHit[]; dropped: number } {
+): { hits: Occurrence[]; dropped: number } {
   const m = new SequenceMatcher(rules, cap, opts)
   for (const e of events) m.push(e)
   return m.finish()
@@ -507,6 +526,41 @@ export function aggregate(hits: RawHit[]): Suggestion[] {
     row.occurrences++
     if (h.confidence > row.confidence) row.confidence = h.confidence
     if (!row.rationale.includes(h.rationale)) row.rationale += `; ${h.rationale}`
+  }
+  return [...rows.values()]
+}
+
+// One (rule, target) pair's matches, as the store's match table reports them:
+// how many occurrences it completed and the completion index of its first.
+export interface MatchGroup {
+  ruleId: string
+  target: string
+  category: RaspCategory
+  occurrences: number
+  firstOcc: number
+}
+
+// The table-backed equivalent of aggregate(applyMinOccurrences(hits, rules)):
+// drop groups under their rule's floor (or whose rule is no longer present),
+// then fold in first-occurrence order so row order, confidence and the
+// rationale join come out exactly as the per-hit fold would produce them.
+export function foldGroups(groups: MatchGroup[], rules: Rule[]): Suggestion[] {
+  const byId = new Map(rules.map(r => [r.id, r]))
+  const kept = groups
+    .filter(g => { const r = byId.get(g.ruleId); return r !== undefined && g.occurrences >= r.minOccurrences })
+    .sort((a, b) => a.firstOcc - b.firstOcc)
+  const rows = new Map<string, Suggestion>()
+  for (const g of kept) {
+    const r = byId.get(g.ruleId)!
+    const key = `${g.target} ${g.category}`
+    let row = rows.get(key)
+    if (!row) {
+      row = { target: g.target, category: g.category, confidence: r.confidence, rationale: r.rationale, occurrences: 0 }
+      rows.set(key, row)
+    }
+    row.occurrences += g.occurrences
+    if (r.confidence > row.confidence) row.confidence = r.confidence
+    if (!row.rationale.includes(r.rationale)) row.rationale += `; ${r.rationale}`
   }
   return [...rows.values()]
 }

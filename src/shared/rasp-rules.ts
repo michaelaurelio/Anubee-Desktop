@@ -154,6 +154,9 @@ export function validateRule(v: unknown, source: RuleSource): { rule: Rule | nul
   if (typeof v !== 'object' || v === null) return { rule: null, error: 'not an object' }
   const o = v as Record<string, unknown>
   if (typeof o.id !== 'string' || o.id.length === 0) return { rule: null, error: 'missing id' }
+  // An id is inlined into SQL as a quoted literal (match-table's floors) and NUL
+  // is the matcher's composite-key separator: no control characters at all.
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(o.id)) return { rule: null, error: `control character in rule id ${JSON.stringify(o.id)}` }
   if (typeof o.category !== 'string' || !CATEGORIES.includes(o.category as RaspCategory)) return { rule: null, error: `bad category on ${o.id}` }
   if (typeof o.confidence !== 'number' || o.confidence < 0 || o.confidence > 1) return { rule: null, error: `confidence out of [0,1] on ${o.id}` }
   if (typeof o.rationale !== 'string') return { rule: null, error: `missing rationale on ${o.id}` }

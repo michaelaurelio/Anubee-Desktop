@@ -3,6 +3,48 @@
 Log here: features shipped with a known drawback to resolve later, deferred work,
 and open verification items. Newest concerns first.
 
+## Shipped (2026-12-02) - Suggestions workbench
+
+Suggestions is a full-screen view (list | evidence | record detail) backed by a
+per-run DuckDB match table. See `DOCUMENTATION.md`'s "The match table" and
+"Suggestions view".
+
+### Known drawbacks / follow-ups
+- **`previewRule` still scans and holds its hits.** The Rules modal's preview
+  runs one draft rule over the run with `finish()`, not through the match table.
+  Bounded by one rule, but it is the last caller that retains every hit.
+- **Match rows live for the session.** A run's `rasp_match` rows are replaced on
+  a rules change but never dropped while the store is open (runs are never
+  unloaded either). Roughly one row per matched step.
+- **`get_view` can now report `view: 'suggest'`.** An MCP client that switches on
+  view names sees a new value.
+- **The matched-text highlight is always the root colour,** whatever the row's
+  category.
+- **Open in Graph does not switch the table to the syscall engine** (spec call
+  #8 dropped): the funcs engine is active only on runs with no syscall records,
+  which have no suggestions.
+- **Evidence reads are not atomic against a rebuild.** `matchIndex` and
+  `matchOccurrences` run several queries; a rules save that rebuilds the same
+  run's rows in between can hand back a briefly mismatched page (the view's
+  refresh right after replaces it). Fix: a per-run gate so reads wait for any
+  build and builds wait for active reads, or build under a new generation id.
+- **A failed Confirm / Reject / Undo write only logs.** The in-memory tags or
+  dismissals move before the write; a failure shows in the app log, not as a toast.
+- **A mixed Undo batch writes the sidecar twice** (tags, then dismissals).
+- **Test gaps:** failed-build cleanup after rows were already appended (the
+  current test fails on the first query), and a concurrent read with different
+  rules waiting for a running build and then rebuilding.
+- **Rule regexes are not checked for catastrophic backtracking (ReDoS).**
+  `validateRule` checks only that a pattern compiles and avoids lookaround and
+  backreferences. A pattern like `(a+)+$` from a shared project sidecar or MCP
+  `rasp_rules_save`, run on hostile event text, can stall the main-process
+  matcher (`matchOne`) and now also the renderer's explanation (`explainStep`).
+  Fix: reject nested or ambiguous quantifiers at validation (safe-regex style),
+  or use RE2 on the JS side.
+- **Some evidence IPC responses are unbounded in size.** `matchPositions` returns
+  one point per occurrence and `matchIndex` every tid; only the renderer calls
+  them. Fix: bucket the strip points server-side to a renderer-supplied width.
+
 ## Shipped (2026-11-29) - Run tab (mod runs)
 
 The Run tab shows an `anubee mod` run through the vendored Anubee view (Open JSONL,
@@ -188,15 +230,11 @@ pre-tagging" and "RASP rule-authoring UI" sections.
   and no reclaim path. Revisit if a run with an extreme number of distinct
   correlation keys (e.g. `symbol+tid` on a very high-thread-churn capture)
   makes it measurably large.
-  Record alongside it that **`SequenceMatcher.hits` is unbounded too**: it grows
-  O(matched candidates) for the life of a `suggest()` run, and at peak two
-  same-length arrays are live at once (`finish()`'s defensive copy and
-  `applyMinOccurrences`'s filtered copy that `aggregate` reads). Judged
-  acceptable because it is bounded by how much a run *matches*, not by run size -
-  a capture with millions of events but few RASP behaviours costs nothing here.
-  Revisit together with `counts` if a broad user rule library ever matches a
-  large fraction of a big capture; the fix is to aggregate incrementally instead
-  of retaining every hit.
+  *Resolved (2026-12-02):* **`SequenceMatcher.hits`** no longer grows for the life
+  of a `suggest()` run: the match-table build calls `drain()` after every
+  candidate page and streams the occurrences into DuckDB, so at most one page's
+  completed occurrences are on the heap. `previewRule` still retains its hits
+  (see the Suggestions workbench follow-ups).
 - **`SequenceMatcher.sweep`'s keep-predicate runs one stream-event behind the
   advance path's expiry check**, so a partial can linger one event past its
   rule's `maxGap` before the sweep reclaims it. Harmless today: `push` re-checks
@@ -229,13 +267,11 @@ pre-tagging" and "RASP rule-authoring UI" sections.
   attributed to `libbinder.so` or `libnativehelper.so`. Deriving the assertion
   from `SYSTEM_NATIVE` directly (rather than restating a hand-picked subset)
   would be a strictly stronger guard and would not drift when the list grows.
-- **`suggest()` runs a full rescan two to three times per user action.** The
-  suggestions list and the graph recolour each call it, and every Confirm or
-  Reject triggers another round. Pre-existing, but sequence matching made each
-  scan materially more expensive (per-event, per-rule partial bookkeeping on top
-  of the DuckDB paging), so on a large capture this is seconds of latency per
-  click. Fix approach: cache the suggestion set per run and invalidate it on a
-  rule or sidecar change, rather than rescanning on every read.
+- *Resolved (2026-12-02):* **`suggest()` ran a full rescan two to three times
+  per user action.** Matches are now built once per run and rules fingerprint
+  into the `rasp_match` table; `suggest()`, the graph recolour and the evidence
+  reads are SQL over it, concurrent reads share one build, and Confirm / Reject
+  never rescan (tags and dismissals do not change the fingerprint).
 - **The findings export sets a finding's occurrence count to the *target's*
   total event count,** not the count of events the confirmed behaviour actually
   explains. With per-`(target, category)` suggestion rows this is now the normal
@@ -791,13 +827,15 @@ long-standing giant grey arrowhead on dimmed graph edges (see the FIXED entry
 below). Full detail in `DOCUMENTATION.md`'s "UI/UX round 2" section.
 
 ### Screenshot-harness hygiene nuisance
-- **The shots harness's Add-Tag step writes into the tracked fixture sidecar.**
-  `npm run shots` drives an Add-Tag interaction against
-  `tests/fixtures/detector_snap.jsonl.anubee-desktop.json` (the tracked example
-  sidecar), so each harness run mutates a tracked file and shows up as a
-  working-tree diff. Pre-existing, not introduced this session; address by
-  running the harness against a temp copy of the fixture (or a temp
-  `userData` dir) instead of the tracked one.
+- *Resolved (2026-12-02):* **the shots harness wrote into the tracked fixture
+  sidecar.** It now loads a temp copy of `detector_snap.jsonl` (and its sidecar),
+  and `tests/fixture-hygiene.test.ts` fails if a tracked fixture sidecar holds a
+  local absolute path.
+- **The harness's Add-Tag and Quit steps are broken since the tag popup
+  redesign (9bc36c6).** Step 3d clicks a "Save tag" button that no longer
+  exists, so no tag is saved, the run is never dirty, and the Quit step's
+  save-on-close modal never appears: the app closes and the harness throws at
+  `waitForSelector`. Update step 3d to the redesigned popup's save control.
 
 ### Deferred by design
 - **Project-bundle auto-save.** Save project is manual-only (Export menu or

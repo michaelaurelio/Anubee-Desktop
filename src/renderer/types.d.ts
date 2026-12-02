@@ -55,6 +55,12 @@ declare global {
         project: import('@shared/rasp-heuristics').RuleScope
         effective: import('@shared/rasp-heuristics').Rule[]
       }>
+      suggestIndex(runId: number): Promise<import('@shared/suggest-evidence').MatchIndexEntry[]>
+      suggestOccurrences(runId: number, target: string, category: import('@shared/project-store').RaspCategory, offset: number, limit: number):
+        Promise<import('@shared/suggest-evidence').OccurrencePage>
+      suggestPositions(runId: number, target: string, category: import('@shared/project-store').RaspCategory):
+        Promise<import('@shared/suggest-evidence').EvidencePositions>
+      eventsByIds(ids: number[], runId: number): Promise<SyscallEvent[]>
       rulesSave(scope: 'global' | 'project', ruleScope: import('@shared/rasp-heuristics').RuleScope, runId?: number): Promise<void>
       rulesPreview(rule: import('@shared/rasp-heuristics').Rule, runId?: number):
         Promise<{ events: number; targets: number } | { error: string }>

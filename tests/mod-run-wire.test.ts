@@ -35,12 +35,16 @@ describe('viewAfterLoad', () => {
 })
 
 describe('hidesTable', () => {
-  it.each(['libs', 'run'] as const)('%s hides the record table', v => expect(hidesTable(v)).toBe(true))
+  it.each(['libs', 'run', 'suggest'] as const)('%s hides the record table', v => expect(hidesTable(v)).toBe(true))
   it.each(['graph', 'flame'] as const)('%s shows the record table', v => expect(hidesTable(v)).toBe(false))
 })
 
 describe('sideShown', () => {
-  it.each(['libs', 'run'] as const)('hides an open detail panel in %s', v => expect(sideShown(true, v)).toBe(false))
+  it.each(['libs', 'run', 'suggest'] as const)('hides an open detail panel in %s', v => expect(sideShown(true, v)).toBe(false))
   it.each(['graph', 'flame'] as const)('shows an open detail panel in %s', v => expect(sideShown(true, v)).toBe(true))
-  it.each(['graph', 'flame', 'libs', 'run'] as const)('keeps a closed detail panel closed in %s', v => expect(sideShown(false, v)).toBe(false))
+  it.each(['graph', 'flame', 'libs', 'run', 'suggest'] as const)('keeps a closed detail panel closed in %s', v => expect(sideShown(false, v)).toBe(false))
+})
+
+describe('viewAfterLoad', () => {
+  it('keeps the Suggestions view when a run loads', () => expect(viewAfterLoad('suggest')).toBe('suggest'))
 })

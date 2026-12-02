@@ -21,6 +21,7 @@ export interface Tag {
 export interface Dismissed {
   target: string
   category: RaspCategory
+  dismissedAt?: string // ISO; absent on dismissals written before it existed
 }
 
 export interface Sidecar {
@@ -94,6 +95,18 @@ export function tagErrors(raw: unknown[]): string[] {
   return malformedErrors(normalizeTags(raw).malformed)
 }
 
+// A dismissal time worth keeping: a bounded ISO 8601 date-time that parses and
+// is not in the future (a day of clock skew allowed). Anything else (free text,
+// a huge string, a far-future date that would pin the item to the top of the
+// newest-first Reviewed list) is dropped, the dismissal itself kept.
+const ISO_STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/
+const DAY_MS = 86_400_000
+function validStamp(v: unknown): v is string {
+  if (typeof v !== 'string' || v.length > 40 || !ISO_STAMP.test(v)) return false
+  const t = Date.parse(v)
+  return Number.isFinite(t) && t <= Date.now() + DAY_MS
+}
+
 // Coerce raw dismissals, one per (target, category). An entry carrying an
 // offset only ever hid one call-site child row, so it is dropped.
 export function normalizeDismissed(v: unknown): Dismissed[] {
@@ -105,6 +118,7 @@ export function normalizeDismissed(v: unknown): Dismissed[] {
     const o = e as Record<string, unknown>
     if (typeof o.target !== 'string' || typeof o.category !== 'string' || !CATEGORIES.includes(o.category as RaspCategory)) continue
     const d: Dismissed = { target: o.target, category: o.category as RaspCategory }
+    if (validStamp(o.dismissedAt)) d.dismissedAt = o.dismissedAt
     if (seen.has(identity(d))) continue
     seen.add(identity(d))
     out.push(d)
@@ -163,9 +177,14 @@ export function isDismissed(list: Dismissed[], target: string, category: RaspCat
   return list.some(d => d.target === target && d.category === category)
 }
 
-export function addDismissed(list: Dismissed[], target: string, category: RaspCategory): Dismissed[] {
+export function addDismissed(list: Dismissed[], target: string, category: RaspCategory, now?: string): Dismissed[] {
   if (isDismissed(list, target, category)) return list
-  return [...list, { target, category }]
+  return [...list, now === undefined ? { target, category } : { target, category, dismissedAt: now }]
+}
+
+// Undo of a rejection: drop exactly that (target, category) pair.
+export function removeDismissed(list: Dismissed[], target: string, category: RaspCategory): Dismissed[] {
+  return list.filter(d => !(d.target === target && d.category === category))
 }
 
 // One node can implement several RASP behaviours, so identity is the pair.

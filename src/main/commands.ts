@@ -3,7 +3,8 @@ import type { Filter, Search } from '@shared/filter'
 import { writeFileSync, existsSync } from 'node:fs'
 import { loadTags, saveTags, loadSidecarRules, saveSidecarRules, loadDismissed, saveDismissed } from './sidecar'
 import { loadRules, saveRules } from './rasp-rules-store'
-import { resolveRules, BUILTIN_RULES, validateRule, type RuleScope, type Suggestion } from '@shared/rasp-heuristics'
+import { resolveRules, BUILTIN_RULES, validateRule, type Rule, type RuleScope, type Suggestion } from '@shared/rasp-heuristics'
+import type { RaspCategory } from '@shared/project-store'
 import { suggestionToTag, upsertTag, addDismissed, type Tag, type Dismissed } from '@shared/project-store'
 import { buildFindings, renderMarkdown, renderJSON } from '@shared/findings'
 import { parseFrameSymbol } from '@shared/frame-symbol'
@@ -44,6 +45,32 @@ export interface CommandCtx {
 }
 
 type Page = { limit: number; offset: number }
+
+// The enabled rules a run is scored with: built-ins + global (userData) +
+// project (sidecar), resolved. One definition for rasp.suggest and the
+// Suggestions view's evidence reads, so both always see the same match table.
+export function effectiveRules(ctx: CommandCtx, runId: number): Rule[] {
+  if (!ctx.userDataDir) throw new Error('userDataDir not available')
+  const global = loadRules(ctx.userDataDir())
+  const project = loadSidecarRules(ctx.runFileOf(runId).file)
+  return resolveRules(BUILTIN_RULES, global, project).filter(r => r.enabled)
+}
+
+// Evidence reads for the renderer's Suggestions view. Deliberately NOT part of
+// buildCommands: that map is what the MCP control server exposes, and the
+// evidence surface is renderer-only (rasp_suggest stays the MCP contract).
+export function buildSuggestReads(ctx: CommandCtx): CommandMap {
+  const { store } = ctx
+  type Pair = { runId: number; target: string; category: RaspCategory }
+  return {
+    'suggest.index': ({ runId }: { runId: number }) => store.matchIndex(runId, effectiveRules(ctx, runId)),
+    'suggest.occurrences': ({ runId, target, category, offset, limit }: Pair & Page) =>
+      store.matchOccurrences(runId, effectiveRules(ctx, runId), target, category, offset, limit),
+    'suggest.positions': ({ runId, target, category }: Pair) =>
+      store.matchPositions(runId, effectiveRules(ctx, runId), target, category),
+    'graph.eventsByIds': ({ ids, runId }: { ids: number[]; runId: number }) => store.eventsByIds(ids, runId),
+  }
+}
 
 export function buildCommands(ctx: CommandCtx): CommandMap {
   const { store } = ctx
@@ -105,10 +132,7 @@ export function buildCommands(ctx: CommandCtx): CommandMap {
     'rasp.suggest': ({ runId }: { runId?: number } = {}) => {
       const rid = runId ?? store.activeRun()
       if (rid === undefined) return []
-      const global = loadRules(userData())
-      const project = loadSidecarRules(ctx.runFileOf(rid).file)
-      const effective = resolveRules(BUILTIN_RULES, global, project)
-      return store.suggest(rid, effective)
+      return store.suggest(rid, effectiveRules(ctx, rid))
     },
     'rasp.rules.get': ({ runId }: { runId?: number } = {}) => {
       const rid = runId ?? store.activeRun()
@@ -142,7 +166,7 @@ export function buildCommands(ctx: CommandCtx): CommandMap {
     },
     'suggest.reject': ({ runId, suggestion }: { runId?: number; suggestion: Pick<Suggestion, 'target' | 'category'> }) => {
       const rid = activeRun(runId)
-      const next = addDismissed(loadDismissed(runInfo(rid).file), suggestion.target, suggestion.category)
+      const next = addDismissed(loadDismissed(runInfo(rid).file), suggestion.target, suggestion.category, new Date().toISOString())
       persistDismissed(rid, next)
       return next
     },

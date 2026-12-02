@@ -7,7 +7,7 @@ import { renderTable } from './table'
 import { serializeLayout, parseLayout, columnCatalogue, engineColumnKeys, engineDefaultColumns, type ColumnLayout, type ColumnKey } from './columns'
 import { applyWidths, nextWidth } from './column-resize'
 import { clampPosition, pageOffsetFor, lastPageOffset, wireRangeEdit, renderPager, flashTableRow } from './table-pager'
-import { currentFilter, currentFilterText, wireFilterControls, setTagResolver } from './filter-controls'
+import { currentFilter, currentFilterText, wireFilterControls, setTagResolver, clearFilters } from './filter-controls'
 import { buildViewSnapshot } from './view-snapshot'
 import { resolveTagTargets } from '@shared/tag-targets'
 import { showNodeInspector, showRecordDetail, showFuncsNodeInspector, showFuncsRecordDetail, type InspectorPage } from './inspector'
@@ -15,14 +15,14 @@ import { badgeText, renderTagEditor, applyTagChange, tagProblemsMessage } from '
 import { applyHighlight, clearHighlight } from './graph-highlight'
 import { showOffsetPopup, closeOffsetPopup, type NodeBox } from './offset-popup'
 import { showNodeMenu, closeNodeMenu, showTagPopup, closeTagPopup } from './node-menu'
-import { renderSuggestions, renderSuggestionsLoading, renderSuggestionsNoRun } from './suggestions-view'
+import { createSuggestView, type SuggestViewApi } from './suggest-view'
 import { renderOrphans } from './orphans-view'
 import { renderRules } from './rules-view'
 import { renderMcpPanel } from './mcp-view'
 import { requestDeviceGrant } from './mcp-grant'
 import type { McpState } from '../main/mcp-control'
 import { raspNodeStates } from './rasp-node-state'
-import { upsertTag, removeTag, tagsByTarget, orphanedTags, isDismissed, addDismissed, openSuggestions, type Tag, type Dismissed, type RaspCategory } from '@shared/project-store'
+import { upsertTag, removeTag, tagsByTarget, orphanedTags, isDismissed, addDismissed, removeDismissed, suggestionToTag, type Tag, type Dismissed, type RaspCategory } from '@shared/project-store'
 import type { TableRow } from '@shared/table'
 import { nativeNodeId } from '@shared/graph-shape'
 import { renderDiffTable, mergedToElements, filterDiffRows, type DiffMode } from './diff-view'
@@ -387,57 +387,6 @@ function wireColGrips(scroll: HTMLElement): void {
   })
 }
 
-// Populate the suggestions list into a given host. openSuggestions drops a
-// row off the list once it is confirmed (already a tag of that category) or
-// rejected (dismissed) - both persisted, so it never returns - and prunes
-// each surviving row's call sites the same way, so an actioned child does not
-// reappear under a row that is still open.
-async function renderSuggestionsInto(host: HTMLElement): Promise<void> {
-  if (activeRunId === undefined) { renderSuggestionsNoRun(host); return }
-  // Paint placeholders before awaiting the scan: suggest() re-scores the whole
-  // run, so on a large capture the panel would otherwise sit blank long enough
-  // to look like it found nothing. Confirm / Reject do not come back through
-  // here (they mutate their own row), so the skeleton cannot flash per action.
-  renderSuggestionsLoading(host)
-  const all = await window.anubee.suggest(activeRunId)
-  const open = openSuggestions(all, tags, dismissed)
-  renderSuggestions(host, open,
-    async tag => {
-      tags = upsertTag(tags, tag)
-      await persistTags()
-      void refreshTable()
-      redrawBadges()
-      void recolorRasp()
-    },
-    async s => {
-      dismissed = addDismissed(dismissed, s.target, s.category)
-      await window.anubee.dismissedSave(activeRunId!, dismissed)
-      dirty = true
-      void recolorRasp()
-    })
-  void recolorRasp()
-}
-
-// Re-render the Suggestions modal body if it is currently open; a no-op
-// otherwise (the modal fetches fresh via renderSuggestionsInto on open).
-function refreshSuggestions(): void {
-  if (!isModalOpen()) return
-  const title = document.querySelector('.modal-head .modal-title')?.textContent
-  if (title !== 'Suggestions') return
-  const body = document.querySelector('.modal-body') as HTMLElement | null
-  if (!body) return
-  void renderSuggestionsInto(body)
-}
-
-// Open the Suggestions modal from the rail button; render fresh.
-document.getElementById('suggest-btn')?.addEventListener('click', () => {
-  showModal({
-    title: 'Suggestions',
-    width: 560,
-    render: host => { void renderSuggestionsInto(host) },
-  })
-})
-
 async function refreshOrphans(): Promise<void> {
   const host = document.getElementById('orphans')
   if (!host || activeRunId === undefined) return
@@ -479,6 +428,8 @@ function showView(view: AppView): void {
   document.getElementById('flame')?.classList.toggle('hidden', view !== 'flame')
   document.getElementById('libs')?.classList.toggle('hidden', view !== 'libs')
   document.getElementById('run')?.classList.toggle('hidden', view !== 'run')
+  document.getElementById('suggest')?.classList.toggle('hidden', view !== 'suggest')
+  suggestView.setActive(view === 'suggest')
   const sideless = hidesTable(view)
   document.getElementById('cmdbar')?.classList.toggle('hidden', sideless)
   document.getElementById('main')?.classList.toggle('no-cmdbar', sideless)
@@ -496,7 +447,8 @@ function showView(view: AppView): void {
   if (view !== 'graph') closeGraphFind()
   if (view === 'flame') void refreshFlame()
   if (view === 'libs') libView.refresh()
-  for (const [id, v] of [['tab-graph', 'graph'], ['tab-flame', 'flame'], ['tab-libs', 'libs'], ['tab-run', 'run']] as const) {
+  if (view === 'suggest') void suggestView.refresh()
+  for (const [id, v] of [['tab-graph', 'graph'], ['tab-flame', 'flame'], ['tab-libs', 'libs'], ['tab-suggest', 'suggest'], ['tab-run', 'run']] as const) {
     document.getElementById(id)?.classList.toggle('on', currentView === v)
   }
 }
@@ -723,6 +675,57 @@ const runView = createRunView(document.getElementById('run')!, {
   chooseAnubeeDir: () => window.anubee.modViewChooseDir(),
 })
 void window.anubee.modViewAssets().then(({ assets }) => { runView.setAssets(assets) }, () => {})
+
+// The Suggestions view. Confirm / Reject / Undo persist through the same paths
+// the rest of the app uses (persistTags, dismissedSave), one write per batch,
+// then repaint what shows tags: badges, RASP node colours, the table's tags column.
+const suggestView: SuggestViewApi = createSuggestView(document.getElementById('suggest')!, {
+  runId: () => activeRunId,
+  suggest: rid => window.anubee.suggest(rid),
+  index: rid => window.anubee.suggestIndex(rid),
+  occurrences: (rid, target, category, offset, limit) => window.anubee.suggestOccurrences(rid, target, category, offset, limit),
+  positions: (rid, target, category) => window.anubee.suggestPositions(rid, target, category),
+  eventsByIds: (ids, rid) => window.anubee.eventsByIds(ids, rid),
+  rules: async rid => (await window.anubee.rulesGet(rid)).effective.filter(r => r.enabled),
+  tags: () => tags,
+  dismissed: () => dismissed,
+  confirm: async items => {
+    const now = new Date().toISOString()
+    tags = items.reduce((acc, s) => upsertTag(acc, suggestionToTag(s, now)), tags)
+    await persistTags()
+    afterReview()
+  },
+  reject: async items => {
+    if (activeRunId === undefined) return
+    const now = new Date().toISOString()
+    dismissed = items.reduce((acc, s) => addDismissed(acc, s.target, s.category, now), dismissed)
+    await window.anubee.dismissedSave(activeRunId, dismissed)
+    dirty = true
+    afterReview()
+  },
+  undo: async items => {
+    if (activeRunId === undefined) return
+    const confirmed = items.filter(i => i.state === 'confirmed')
+    const rejected = items.filter(i => i.state === 'rejected')
+    if (confirmed.length) {
+      tags = confirmed.reduce((acc, i) => removeTag(acc, i.target, i.category), tags)
+      await persistTags()
+    }
+    if (rejected.length) {
+      dismissed = rejected.reduce((acc, i) => removeDismissed(acc, i.target, i.category), dismissed)
+      await window.anubee.dismissedSave(activeRunId, dismissed)
+      dirty = true
+    }
+    afterReview()
+  },
+  openInGraph: id => openRecordInGraph(id),
+  clearFilterAndOpen: id => clearFilterAndOpen(id),
+})
+function afterReview(): void {
+  redrawBadges()
+  void recolorRasp()
+  void refreshTable()
+}
 wireModRun(window.anubee, runView, showView, errorToast)
 window.anubee.onLibMapped(l => libView.applyMapped(l))
 window.anubee.onLibUnmapped(l => libView.applyUnmapped(l))
@@ -1277,12 +1280,13 @@ window.anubee.onLoaded(s => {
   if (currentView === 'run') showView(viewAfterLoad(currentView))
   showSide(false) // clear a prior run's open detail; refreshOrphans re-opens it if this run has orphans
   logAppend(s.errors > 0 ? 'warn' : 'success', 'load', `Loaded ${s.eventCount} events (${s.errors} parse errors)`)
+  suggestView.reset()
   void refreshTags().then(errors => {
     logTagProblems(errors)
     void refreshTable()
     refreshMiddle()
     redrawBadges()
-    void refreshSuggestions()
+    void suggestView.refresh()
     void refreshOrphans()
     libView.refresh() // Libraries tab may be parked on a stale run's rows; no-ops while live
     ingest.end() // fill the bar to 100% and clear; the data is now on screen
@@ -1298,7 +1302,7 @@ window.anubee.onLoaded(s => {
 window.anubee.onProjectChanged(() => {
   void refreshTags().then(() => {
     redrawBadges()
-    void refreshSuggestions()
+    void suggestView.refresh()
     void refreshOrphans()
   })
 })
@@ -1313,12 +1317,13 @@ initLoadingUi()
 document.getElementById('tab-graph')?.addEventListener('click', () => showView('graph'))
 document.getElementById('tab-flame')?.addEventListener('click', () => showView('flame'))
 document.getElementById('tab-libs')?.addEventListener('click', () => showView('libs'))
+document.getElementById('tab-suggest')?.addEventListener('click', () => showView('suggest'))
 document.getElementById('tab-run')?.addEventListener('click', () => showView('run'))
 document.getElementById('rules-btn')?.addEventListener('click', () => {
   showModal({
     title: 'Rules',
     width: 640,
-    render: host => { void renderRules(host, activeRunId, () => { dirty = true; logAppend('info', 'rules', 'Rules updated'); void recolorRasp(); void refreshSuggestions() }) },
+    render: host => { void renderRules(host, activeRunId, () => { dirty = true; logAppend('info', 'rules', 'Rules updated'); void recolorRasp(); void suggestView.refresh() }) },
   })
 })
 // MCP panel: control toggle + grant + live AI action log. The push listeners
@@ -1417,6 +1422,44 @@ const jumpToRecord = makeRecordJump({
   // (Run, Libraries), must not page, select or pull the user to the graph.
   canSelect: () => isSearchPopupOpen() && !hidesTable(currentView),
 })
+// Open in Graph from the Suggestions view: page the table to the record and
+// select it, which draws the graph and lights the record's own path. Its own
+// jump instance, gated on the graph view rather than the search popup.
+const jumpFromSuggest = makeRecordJump({
+  position: id => window.anubee.position(tableFilter, id, activeRunId),
+  total: () => tableTotal,
+  offset: () => (tableOffset === renderedOffset ? renderedOffset : NaN),
+  pageSize: TABLE_PAGE,
+  goTo: async o => { tableOffset = o; await pageTable() },
+  rows: () => tableRows,
+  select: (row, i) => {
+    void selectRow(row)
+    const scroll = document.querySelector<HTMLElement>('#table .table-scroll')
+    if (scroll) flashTableRow(scroll, i)
+  },
+  canSelect: () => currentView === 'graph',
+})
+
+// The table's filter is the analyst's; a record it hides is reported back to
+// the Suggestions view (which offers to clear it) rather than cleared here.
+async function openRecordInGraph(eventId: number): Promise<'opened' | { hidden: string }> {
+  if (activeRunId === undefined) return 'opened'
+  const pos = await window.anubee.position(tableFilter, eventId, activeRunId)
+  if (!pos) return { hidden: tableFilterText }
+  showView('graph')
+  const ok = await jumpFromSuggest(eventId)
+  if (ok === false) errorToast(`Record #${eventId} could not be opened in the table.`)
+  return 'opened'
+}
+
+async function clearFilterAndOpen(eventId: number): Promise<void> {
+  let refreshed: Promise<void> = Promise.resolve()
+  clearFilters(() => { refreshed = refreshTable() })
+  await refreshed
+  const r = await openRecordInGraph(eventId)
+  if (r !== 'opened') errorToast(`Record #${eventId} is not in the table.`)
+}
+
 wireSearchPopup({
   run: (q, page) => window.anubee.search(tableFilter, q, page, activeRunId),
   jump: jumpToRecord,

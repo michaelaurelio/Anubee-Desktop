@@ -129,7 +129,7 @@ function interleaveArgRows(args: string[], overlays: [string, Record<string, str
 // `highlight` names a frame index, that row gets `.app`, the rest `.sys` - the
 // mockup's "app's own frame stands out from the bionic/ART scaffolding" cue.
 // Cells use textContent so trace strings can't inject markup.
-function buildStackRows(sec: { lines: string[]; highlight?: number }): HTMLDivElement {
+export function buildStackRows(sec: { lines: string[]; highlight?: number }): HTMLDivElement {
   const wrap = document.createElement('div'); wrap.className = 'bt'
   sec.lines.forEach((line, i) => {
     const row = document.createElement('div'); row.className = 'f'

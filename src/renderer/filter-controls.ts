@@ -38,6 +38,18 @@ export function currentFilterText(): string {
   return [...chips.map(chipText), (input()?.value ?? '').trim()].filter(Boolean).join(' ')
 }
 
+// Drop every chip and the free text, then re-run the table once. Used by the
+// Suggestions view's "Clear filter and open" when the table filter hides the
+// record the analyst asked to open.
+export function clearFilters(refresh: () => void): void {
+  chips = []
+  const el = input()
+  if (el) el.value = ''
+  hideAc()
+  renderChips(refresh)
+  refresh()
+}
+
 function renderChips(refresh: () => void): void {
   const host = document.getElementById('omni-chips')
   if (!host) return

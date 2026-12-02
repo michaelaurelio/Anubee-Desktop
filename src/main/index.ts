@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, dialog, Menu, clipboard, shell } from 'ele
 import { resolve } from 'path'
 import { writeFileSync, readFileSync, existsSync, statSync } from 'node:fs'
 import { GraphStore } from './graph-store'
-import { buildCommands } from './commands'
+import { buildCommands, buildSuggestReads } from './commands'
 import { createMcpControl } from './mcp-control'
 import { removeHandshake } from './mcp-handshake'
 import { revokeDeviceGrant } from './mcp-log'
@@ -843,6 +843,15 @@ async function nativelibExportArtifact(path: string, dest: string) {
 ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(text))
 ipcMain.handle('rasp:suggest', (_e, runId?: number) => commands['rasp.suggest']({ runId }))
 ipcMain.handle('rasp:rules:get', (_e, runId?: number) => commands['rasp.rules.get']({ runId }))
+
+// Suggestions view evidence: renderer-only, never registered with the MCP control server.
+const suggestReads = buildSuggestReads({ store, runFileOf, userDataDir: () => app.getPath('userData') })
+ipcMain.handle('suggest:index', (_e, runId: number) => suggestReads['suggest.index']({ runId }))
+ipcMain.handle('suggest:occurrences', (_e, runId: number, target: string, category: string, offset: number, limit: number) =>
+  suggestReads['suggest.occurrences']({ runId, target, category, offset, limit }))
+ipcMain.handle('suggest:positions', (_e, runId: number, target: string, category: string) =>
+  suggestReads['suggest.positions']({ runId, target, category }))
+ipcMain.handle('graph:eventsByIds', (_e, ids: number[], runId: number) => suggestReads['graph.eventsByIds']({ ids, runId }))
 
 ipcMain.handle('rasp:rules:save', (_e, scope: 'global' | 'project', ruleScope: RuleScope, runId?: number) =>
   commands['rasp.rules.save']({ scope, ruleScope, runId }))

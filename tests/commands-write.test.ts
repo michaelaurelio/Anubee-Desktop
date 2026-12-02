@@ -61,7 +61,18 @@ describe('write + path-load commands', () => {
     expect(tags[0]).toMatchObject({ target: s.target, source: 'heuristic', confidence: 0.9 })
     expect(tags[0]).not.toHaveProperty('offset')
     await cmd['suggest.reject']({ runId: 1, suggestion: s })
-    expect(await cmd['suggest.dismissed.get']({ runId: 1 })).toEqual([{ target: s.target, category: 'root' }])
+    expect(await cmd['suggest.dismissed.get']({ runId: 1 })).toMatchObject([{ target: s.target, category: 'root' }])
+    await store.close()
+  })
+
+  it('suggest.reject stamps dismissedAt', async () => {
+    const store = new GraphStore()
+    const cmd = buildCommands(ctxFor(store))
+    await cmd['run.loadByPath']({ path: fixture() })
+    await cmd['suggest.reject']({ runId: 1, suggestion: { target: 'nat:libexample.so!check_su', category: 'root' } })
+    const [d] = await cmd['suggest.dismissed.get']({ runId: 1 }) as { dismissedAt?: string }[]
+    expect(typeof d.dismissedAt).toBe('string')
+    expect(new Date(d.dismissedAt!).toISOString()).toBe(d.dismissedAt)
     await store.close()
   })
 

@@ -38,6 +38,14 @@ describe('validateRule', () => {
   it('rejects an empty id', () => {
     expect(validateRule(userRule({ id: '' }), 'global').rule).toBeNull()
   })
+  it('rejects a rule id with a control character', () => {
+    for (const id of ['bad\u0000id', 'bad\nid', 'bad\u007fid', 'bad\u0085id']) {
+      const r = validateRule(userRule({ id }), 'global')
+      expect(r.rule, JSON.stringify(id)).toBeNull()
+      expect(r.error).toContain('control character')
+    }
+    expect(validateRule(userRule({ id: "it's-fine id" }), 'global').rule).not.toBeNull()
+  })
   it('rejects an empty syscalls set', () => {
     expect(validateRule(userRule({ steps: [{ syscalls: [], field: 'args', op: 'equals', value: 'x' }] }), 'global').rule).toBeNull()
   })
