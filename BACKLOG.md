@@ -3,6 +3,27 @@
 Log here: features shipped with a known drawback to resolve later, deferred work,
 and open verification items. Newest concerns first.
 
+## Shipped (2026-12-02) - Suggestions workbench
+
+Suggestions is a full-screen view (list | evidence | record detail) backed by a
+per-run DuckDB match table. See `DOCUMENTATION.md`'s "The match table" and
+"Suggestions view".
+
+### Known drawbacks / follow-ups
+- **`previewRule` still scans and holds its hits.** The Rules modal's preview
+  runs one draft rule over the run with `finish()`, not through the match table.
+  Bounded by one rule, but it is the last caller that retains every hit.
+- **Match rows live for the session.** A run's `rasp_match` rows are replaced on
+  a rules change but never dropped while the store is open (runs are never
+  unloaded either). Roughly one row per matched step.
+- **`get_view` can now report `view: 'suggest'`.** An MCP client that switches on
+  view names sees a new value.
+- **The matched-text highlight is always the root colour,** whatever the row's
+  category.
+- **Open in Graph does not switch the table to the syscall engine** (spec call
+  #8 dropped): the funcs engine is active only on runs with no syscall records,
+  which have no suggestions.
+
 ## Shipped (2026-11-29) - Run tab (mod runs)
 
 The Run tab shows an `anubee mod` run through the vendored Anubee view (Open JSONL,
@@ -188,15 +209,11 @@ pre-tagging" and "RASP rule-authoring UI" sections.
   and no reclaim path. Revisit if a run with an extreme number of distinct
   correlation keys (e.g. `symbol+tid` on a very high-thread-churn capture)
   makes it measurably large.
-  Record alongside it that **`SequenceMatcher.hits` is unbounded too**: it grows
-  O(matched candidates) for the life of a `suggest()` run, and at peak two
-  same-length arrays are live at once (`finish()`'s defensive copy and
-  `applyMinOccurrences`'s filtered copy that `aggregate` reads). Judged
-  acceptable because it is bounded by how much a run *matches*, not by run size -
-  a capture with millions of events but few RASP behaviours costs nothing here.
-  Revisit together with `counts` if a broad user rule library ever matches a
-  large fraction of a big capture; the fix is to aggregate incrementally instead
-  of retaining every hit.
+  *Resolved (2026-12-02):* **`SequenceMatcher.hits`** no longer grows for the life
+  of a `suggest()` run: the match-table build calls `drain()` after every
+  candidate page and streams the occurrences into DuckDB, so at most one page's
+  completed occurrences are on the heap. `previewRule` still retains its hits
+  (see the Suggestions workbench follow-ups).
 - **`SequenceMatcher.sweep`'s keep-predicate runs one stream-event behind the
   advance path's expiry check**, so a partial can linger one event past its
   rule's `maxGap` before the sweep reclaims it. Harmless today: `push` re-checks
@@ -229,13 +246,11 @@ pre-tagging" and "RASP rule-authoring UI" sections.
   attributed to `libbinder.so` or `libnativehelper.so`. Deriving the assertion
   from `SYSTEM_NATIVE` directly (rather than restating a hand-picked subset)
   would be a strictly stronger guard and would not drift when the list grows.
-- **`suggest()` runs a full rescan two to three times per user action.** The
-  suggestions list and the graph recolour each call it, and every Confirm or
-  Reject triggers another round. Pre-existing, but sequence matching made each
-  scan materially more expensive (per-event, per-rule partial bookkeeping on top
-  of the DuckDB paging), so on a large capture this is seconds of latency per
-  click. Fix approach: cache the suggestion set per run and invalidate it on a
-  rule or sidecar change, rather than rescanning on every read.
+- *Resolved (2026-12-02):* **`suggest()` ran a full rescan two to three times
+  per user action.** Matches are now built once per run and rules fingerprint
+  into the `rasp_match` table; `suggest()`, the graph recolour and the evidence
+  reads are SQL over it, concurrent reads share one build, and Confirm / Reject
+  never rescan (tags and dismissals do not change the fingerprint).
 - **The findings export sets a finding's occurrence count to the *target's*
   total event count,** not the count of events the confirmed behaviour actually
   explains. With per-`(target, category)` suggestion rows this is now the normal

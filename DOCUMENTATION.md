@@ -138,9 +138,10 @@ chrome-bar + File-dropdown + segmented switch + separate filter bar.
   overlays). Icons are inline `<svg><use href="#i-...">` references into a
   single `<defs>` block at the top of `index.html` - no emoji anywhere in the
   shell. Items are grouped by a `.rail-div` divider into three zones:
-  - **view** - Graph / Flame (`#tab-graph` / `#tab-flame`); the active view
+  - **view** - Graph / Flame / Libraries / Suggestions / Mod (`#tab-graph`,
+    `#tab-flame`, `#tab-libs`, `#tab-suggest`, `#tab-run`); the active view
     gets an accent left-border bar and accent text color (`.rail-item.on`).
-  - **tools** - Suggestions, Rules, Diff, Capture; each opens its panel/modal.
+  - **tools** - Rules, Diff, Capture, MCP; each opens its panel/modal.
   - **file** - Open (JSONL), Export, Log.
 
   A `.rail-grow` spacer pushes a bottom-pinned **theme toggle** to the foot of
@@ -497,6 +498,12 @@ An analyst marks a graph node with what RASP behavior it implements. A tag
 - `source` - `manual` (analyst-authored) or `heuristic` (confirmed from a
   suggestion, see below), plus `confidence`/`rationale` when heuristic-sourced.
 
+A rejected suggestion is a **dismissal** (`Dismissed`): `{ target, category }`
+plus an optional `dismissedAt` (ISO time of the rejection, written by the
+Suggestions view and by MCP `suggest.reject`). Dismissals written before the
+field existed load without it and show "no date"; a non-string value is
+dropped on load and the dismissal itself kept. The sidecar schema version stays 3.
+
 A tag carries no call-site offset: the concrete instruction offset for an event
 is read from that event's backtrace in the record detail.
 
@@ -611,13 +618,53 @@ Two compilers consume the same rule set and are kept in lockstep by a
 real-DuckDB integration test that checks them **per step**:
 
 - `compileWhere(rules)` -> a bounded SQL `WHERE` clause (an OR of every rule's
-  every step), used as a candidate pre-filter so `GraphStore.suggest(runId?)`
-  only reconstructs genuine candidates onto the JS heap.
+  every step), used as a candidate pre-filter so the match build only
+  reconstructs genuine candidates onto the JS heap.
 - `SequenceMatcher` -> a stateful JS class that walks the id-ordered candidate
   stream and is the **scoring authority**: it tracks in-flight partial matches
   per rule per correlation key, advances or expires them per event, and emits
-  a `RawHit` when a rule's full step sequence completes. The SQL pre-filter is
-  purely a bounded narrowing, never the source of truth for what matches.
+  an `Occurrence` (a `RawHit` plus its `steps`) when a rule's full step
+  sequence completes. Each step records which rule step the event satisfied,
+  the event id, its tid, and the **gap**: how many rule-relevant key-local
+  events fell between it and the previous step (`null` for the first). The SQL
+  pre-filter is purely a bounded narrowing, never the source of truth for what
+  matches.
+
+**The match table.** Matching runs once per run and rule set, not once per
+read. `GraphStore.ensureMatches(runId, rules)` drives the matcher page by page
+(`suggestPage`, default 20000 candidates), calls `drain()` after each page and
+streams the completed occurrences into a DuckDB table through an appender, so
+the hit list never accumulates on the JS heap:
+
+| column | meaning |
+|---|---|
+| `run_id` | run |
+| `rule_id` | the rule that completed |
+| `target`, `category` | the attributed target (including `rasp:unattributed:<category>`) and the rule's category |
+| `occ` | occurrence id, unique in the run, numbered in completion order |
+| `step` | the rule step (0-based) this row's event satisfied |
+| `event_id`, `tid` | the event behind the step |
+| `gap` | rule-relevant key-local events since the occurrence's previous step; `NULL` on its first |
+
+One row per step of a completed occurrence (`src/main/match-table.ts`). A run's
+rows are tagged with the **fingerprint** of the rules they were built with
+(sha256 of the enabled effective rules as JSON, in resolved order); any read
+whose rules hash differently deletes the run's rows and rebuilds. That covers
+rule edits from the Rules modal, MCP, global and project scope with no explicit
+invalidation hooks; tags and dismissals never affect matches, so they never
+rebuild. Concurrent reads with the same rules share one in-flight build; a read
+with different rules waits for it, then rebuilds. A build that fails (a rule
+DuckDB rejects) deletes that run's partial rows, keeps no fingerprint and logs;
+the read returns nothing and the next read retries.
+
+`minOccurrences` is applied **at read time** (`keptGroupsCte`: a
+`(rule, target)` group counts only once its distinct `occ` count reaches the
+rule's floor), which is what lets the build stream rows. `suggest()` reads
+`rule_id, target, category, count(DISTINCT occ), min(occ)` per group and folds
+the groups with `foldGroups`, which equals the old
+`aggregate(applyMinOccurrences(hits))` exactly: same rows, order (first
+completed occurrence first), confidence and rationale join. A real-DuckDB test
+pins that equality on `tests/fixtures/detector_snap.jsonl`.
 
 **Where a suggestion points.** A finding is attributed to the app's own code,
 never to the platform library it reached the kernel through. `attributionOf`
@@ -650,22 +697,101 @@ dismissible, renders in prose ("unattributed root checks (caller truncated)"),
 has **no graph node** so it never seeds graph colouring, and is never reported
 as an orphaned tag - it is orphaned by construction, not by a broken re-ingest.
 
-Hits are aggregated per **(target, category)** pair (`aggregate()`: sums
-occurrences, keeps the highest-confidence rationale) into `Suggestion` rows and
-surfaced in a **Suggestions popup** opened from the rail's Suggestions button
-(`src/renderer/suggestions-view.ts`); the right side panel stays details-only.
-Each row is one `(target, category)`. A suggestion is never turned into a tag
+Occurrences are folded per **(target, category)** pair into `Suggestion` rows
+(occurrences summed, confidence the highest, rationales joined). Each row is
+one `(target, category)`. A suggestion is never turned into a tag
 automatically: Confirm mints a `source: 'heuristic'` tag, Reject persists a
-dismissal in the sidecar `dismissed` list, and either removes the row from the
-popup. A row stays hidden while its `(target, category)` is tagged or
-dismissed.
+dismissal (with `dismissedAt`) in the sidecar `dismissed` list. A row stays off
+the Open list while its `(target, category)` is tagged or dismissed.
+
+**Evidence reads** (renderer only). The Suggestions view reads the evidence
+behind each row from the same table, through the same `minOccurrences` floor,
+so the records it shows are exactly the occurrences the row counts:
+
+- `matchIndex(runId, rules)` - per row, the rules behind it with their
+  occurrence counts, and the threads involved.
+- `matchOccurrences(runId, rules, target, category, offset, limit)` - one page
+  of the row's occurrences ordered by first event id, each with its steps.
+- `matchPositions(runId, rules, target, category)` - every occurrence's first
+  event and tid, plus the run's syscall id range (the timing strip's scale).
+- `eventsByIds(ids, runId)` - a batch of records, input order, at most 500 ids.
+
+They are built by `buildSuggestReads` in `src/main/commands.ts` and registered
+as IPC handlers (`suggest:index`, `suggest:occurrences`, `suggest:positions`,
+`graph:eventsByIds`) only. They are deliberately **not** in `buildCommands`,
+the map the MCP control server exposes: `rasp_suggest` keeps returning the same
+`Suggestion[]`, and no evidence is exposed over MCP. Both paths resolve rules
+through one `effectiveRules(ctx, runId)`, so they always read the same build.
 
 ```mermaid
 flowchart LR
   A[DuckDB candidates<br/>compileWhere prefilter<br/>paged by id] --> B[SequenceMatcher<br/>pure, stateful]
-  B -->|RawHit| E[aggregate]
-  E -->|Suggestion| F[Suggestions popup]
+  B -->|Occurrence, drained per page| T[(rasp_match<br/>per run, per rules fingerprint)]
+  T -->|foldGroups| S[suggest]
+  T --> R[evidence reads]
+  S --> V[Suggestions view]
+  R --> V
 ```
+
+### Suggestions view
+
+A full-screen view (`AppView` `'suggest'`, `src/renderer/suggest-view.ts`)
+opened from the rail's **Suggestions** button between Libraries and Mod. Like
+Libraries and Mod it hides the record table, the filter bar, Ctrl+F search and
+the record detail panel (`hidesTable('suggest')`). Three panes:
+
+- **List** (left). Top bar tabs **Open** (count) and **Reviewed** (count), and
+  `N / M reviewed` with a progress bar (M = open + reviewed). Each Open row:
+  category chip, target (prose label for `rasp:` targets), `NN% · Nx · K rules`.
+  Reviewed rows are heuristic-sourced tags (confirmed) and dismissals
+  (rejected), newest first, with their review time; rejected targets render
+  muted and struck through, and a row whose pair no rule matches any more says
+  "no longer matched". Manual tags are not listed.
+- **Filter & sort** (`src/renderer/suggest-filter-pop.ts`): a funnel button
+  in the list header opens a popup with category toggles, a searchable rule
+  list (only rules that fired on the run, each with its row count, plus a
+  tri-state "All rules"), a minimum-confidence slider, sort (default /
+  confidence / occurrences / target name, with direction) and, on Reviewed,
+  state toggles. Changes apply live; the funnel gets an accent outline whenever
+  the tab's filter differs from the default, and the list head reads
+  "9 of 28". Each tab keeps its own filter; both reset when another run loads.
+- **Evidence** (middle, `suggest-evidence-pane.ts`): the row's chip and
+  target with Confirm / Reject (or Undo), per-rule chips `rule ×N · NN%`, the
+  thread ids, a **timing strip** (one tick per occurrence at its first event's
+  position between the run's first and last syscall id, in the category
+  colour, selected one highlighted, hover for `#id · occurrence n · tid`,
+  click to select; bucketed to one tick per pixel past the strip width) and
+  the occurrence list, 50 occurrences per page, the next page loaded at the
+  end of the scroll. Each step row shows `step/steps`, event id, tid, syscall,
+  the matched value with the matched part highlighted, and the retval (errno
+  name for a failure); between steps, `↓ N rule-relevant events`. Records carry
+  no timestamp, so the strip is event order, not time.
+- **Record detail** (right, `suggest-detail-pane.ts`): "Why it matched"
+  (`src/shared/rasp-explain.ts`): the step's syscall check, field / op / value
+  against the event's value, the retval condition against the actual retval,
+  and the attributed frame (`innermost app frame #i`, a java frame, or
+  "caller truncated" for a `rasp:` target); then the backtrace and Java stack
+  with that frame highlighted. A `path_matches` pattern is compiled as a JS
+  `RegExp` for display only; one JS cannot compile shows the value without a
+  highlight. Every event-derived string is set as text.
+
+**Open in Graph** (`Ctrl+Enter`) switches to Graph, pages the table to the
+record and selects it, which draws its graph and lights its path. If the
+table's filter hides the record the view says so ("Hidden by the current table
+filter" with the filter text) and offers **Clear filter and open** or
+**Dismiss**; it never clears the filter on its own. Returning to the view
+restores tab, selection, record and filters.
+
+**Actions.** Confirm / Reject act on the selected row (or every batched row,
+one sidecar write per batch); the selection moves to the next row. Undo on
+Reviewed removes the tag or the dismissal; undoing a confirmed tag that has a
+note asks first. Rule edits and MCP changes (`project:changed`) re-read the
+lists, keeping the selected row and record when they still exist.
+
+**Keyboard** (ignored while typing in a field or with a modal open):
+`j`/`k` suggestion, `↑`/`↓` record, `c` confirm, `r` reject, `u` undo, `x`
+batch-select, `f` filter popup, `Ctrl+Enter` open in Graph, `Escape` closes the
+popup (else clears the batch). A footer line lists them.
 
 **Built-in rules** (`BUILTIN_RULES`). Thirty-one rules across five categories,
 authored as raw specs and validated through `coerceRules` at module load, so a
@@ -779,8 +905,8 @@ globally disabled.
 ### RASP rule-authoring UI
 
 A `#rules` floating panel (`src/renderer/rules-view.ts`, opened by the rail's
-"Rules" button) lists `resolveRules`' effective set as **card rows** (aligned with
-the Suggestions modal visual language), each displaying a category chip, source
+"Rules" button) lists `resolveRules`' effective set as **card rows** (the card
+language the old Suggestions modal used), each displaying a category chip, source
 `[builtin|global|project]` badge, rule id, a meta line (confidence + the first
 step's syscalls), and a predicate line summarising the whole sequence (below).
 Each card row has an aligned trailing enabled/disabled toggle, Edit / Delete
@@ -1241,7 +1367,7 @@ library-filter chip list, and the console); `capture-preflight-view.ts` (the
 preflight pane's rows and its stale marking when a config edit invalidates a
 prior pass); `capture-footer.ts` (the footer's action-button state machine,
 below); and `argv-preview.ts` (the live `su -c '...'` command preview).
-Unified visual language with the Rules and Suggestions modals; the
+Unified visual language with the Rules modal and the Suggestions view; the
 rail-button wiring lives in `main.ts`'s `wireCapture()`.
 
 **Capture form layout and save destination.** The form collects engine, target
@@ -1700,8 +1826,8 @@ source of the six category colors (`root`, `debugger`, `emulator`,
 same values as `--cat-root` / `--cat-debugger` / ... CSS custom properties so
 `.cat-chip.cat-<category>` can read them without a JS round-trip. Three call
 sites render the same `cat-chip cat-<category>` element: the master table's
-tag column (`table.ts`), the Suggestions modal's category badge
-(`suggestions-view.ts`), and the Rules modal's category badge
+tag column (`table.ts`), the Suggestions view's category badges
+(`suggest-view.ts`), and the Rules modal's category badge
 (`rules-view.ts`) - plus the redesigned detail-panel header (below).
 
 **Rules modal enable/disable is now a toggle switch.** The Rules panel's
