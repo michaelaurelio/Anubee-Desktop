@@ -264,3 +264,15 @@ describe('openSuggestions', () => {
     expect(openSuggestions([sugg()], [], [])).toEqual([sugg()])
   })
 })
+
+describe('suggestionToTag', () => {
+  it('mints a heuristic tag carrying confidence and rationale', async () => {
+    const { suggestionToTag } = await import('@shared/project-store')
+    const s = { target: 'sys:ptrace', category: 'debugger' as const, confidence: 0.9,
+      rationale: 'TRACEME', occurrences: 3 }
+    expect(suggestionToTag(s, 'T')).toEqual({
+      target: 'sys:ptrace', category: 'debugger', source: 'heuristic',
+      confidence: 0.9, rationale: 'TRACEME', createdAt: 'T',
+    })
+  })
+})

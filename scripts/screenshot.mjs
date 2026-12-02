@@ -336,14 +336,12 @@ if (!catChipOk) throw new Error('rules modal did not render an uppercase .cat-ch
 await shot('07-rules-modal.png')
 await win.keyboard.press('Escape')
 
-// 6b. Suggestions opens as a centered modal with Confirm / Reject rows.
-await win.click('#suggest-btn')
-await win.waitForSelector('.modal-backdrop .modal-body .sug-row', { timeout: 5000 })
-const suggestModal = await win.evaluate(() => document.querySelector('.modal-head .modal-title')?.textContent === 'Suggestions')
-if (!suggestModal) throw new Error('Suggestions did not open in a modal')
+// 6b. Suggestions is a full-screen view from the rail, list | evidence | detail.
+await win.click('#tab-suggest')
+await win.waitForSelector('#suggest:not(.hidden) .sx-row', { timeout: 5000 })
 await win.waitForTimeout(200)
 await shot('06b-suggestions.png')
-await win.keyboard.press('Escape')
+await win.click('#tab-graph')
 
 // 6c. Capture as a centered modal, opened directly from its rail button (the
 // rail shell has no File menu to open first).

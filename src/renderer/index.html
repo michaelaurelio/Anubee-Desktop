@@ -499,22 +499,6 @@
       .bt .f.app { background: color-mix(in srgb, var(--cat-root) 12%, transparent); border-radius: 4px; margin: 0 -4px; padding: 0 4px; }
       .bt .f.app .sym { color: var(--cat-root); font-weight: 600; }
       .bt .f.sys .sym { color: var(--muted); }
-      /* suggestions (opened from the rail button, into a modal body) */
-      .sug-head { font-weight: 600; color: var(--text); margin-bottom: 8px; }
-      .sug-empty { color: var(--muted); font-size: 12px; padding: 8px 0; }
-      /* Placeholder rows while the scan runs. Laid out like .sug-row (info block
-         left, button stack right) so the list does not jump when the real rows
-         land. .sk / .sk-row carry the shared shimmer. */
-      .sug-skel-row { align-items: flex-start; padding: 8px 4px; }
-      .sug-skel-info { flex: 1 1 0%; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-      .sug-skel-line { display: flex; gap: 8px; align-items: center; }
-      .sug-skel-btns { display: flex; flex-direction: column; gap: 4px; flex: 0 0 auto; }
-      .sug-skel-btn { width: 58px; height: 20px; border-radius: 5px; }
-      .sug-note { color: var(--muted); font-size: 11px; padding: 6px 0 0; }
-      .sug-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; padding: 8px 4px;
-        border-bottom: 1px solid var(--border-soft); }
-      .sug-info { flex: 1 1 0%; min-width: 0; }
-      .sug-line1 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
       .cat-chip { display:inline-block; font:600 10px/1 var(--mono); letter-spacing:.04em; text-transform:uppercase;
         color:#0d1117; border-radius:4px; padding:3px 6px; vertical-align:middle; margin-right:3px; }
       .cat-chip.cat-root{background:var(--cat-root)} .cat-chip.cat-debugger{background:var(--cat-debugger)}
@@ -527,12 +511,39 @@
       .cat-dot.cat-root{background:var(--cat-root)} .cat-dot.cat-debugger{background:var(--cat-debugger)}
       .cat-dot.cat-emulator{background:var(--cat-emulator)} .cat-dot.cat-integrity{background:var(--cat-integrity)}
       .cat-dot.cat-hook{background:var(--cat-hook)} .cat-dot.cat-custom{background:var(--cat-custom)}
-      .sug-target { font: 12px var(--mono); color: var(--text); word-break: break-all; }
-      .sug-conf { font: 11px var(--mono); color: var(--muted); margin-left: auto; }
-      .sug-rationale { font-size: 11px; color: var(--muted); margin-top: 3px; }
-      .sug-btns { display: flex; flex-direction: column; gap: 4px; flex: 0 0 auto; }
-      .sug-confirm { border-color: #2ea043; color: #7ee2a0; }
-      .sug-reject { border-color: #c94f4f; color: #f2a3a3; }
+      /* Suggestions view (full screen, like Libraries / Mod): list | evidence | detail */
+      #suggest { position:absolute; inset:0; display:flex; flex-direction:column; background:var(--surface); overflow:hidden; }
+      .sx-top { height:38px; flex:none; background:var(--bar); border-bottom:1px solid var(--border); display:flex; align-items:center; gap:8px; padding:0 10px; }
+      .sx-tab { background:transparent; border:1px solid transparent; border-radius:5px; color:var(--muted); padding:3px 10px; font-size:12px; cursor:pointer; display:inline-flex; gap:6px; align-items:center; }
+      .sx-tab:hover { color:var(--text); }
+      .sx-tab.on { background:var(--panel-2); color:var(--text); border-color:var(--border); }
+      .sx-tab .sx-n { font:11px var(--mono); color:var(--muted); }
+      .sx-grow { flex:1; }
+      .sx-progress { color:var(--muted); font-size:11px; }
+      .sx-bar { width:120px; height:6px; background:var(--panel-2); border-radius:3px; overflow:hidden; }
+      .sx-bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .2s; }
+      .sx-body { flex:1; display:flex; min-height:0; }
+      .sx-list { width:290px; flex:none; border-right:1px solid var(--border); display:flex; flex-direction:column; min-height:0; position:relative; }
+      .sx-list-head { height:32px; flex:none; padding:0 6px 0 10px; font-size:10px; text-transform:uppercase; letter-spacing:.6px; color:var(--muted);
+        border-bottom:1px solid var(--border-soft); background:var(--panel); display:flex; align-items:center; gap:6px; }
+      .sx-count { text-transform:none; letter-spacing:0; font-family:var(--mono); }
+      .sx-rows { flex:1; overflow:auto; }
+      .sx-row { padding:7px 10px; border-bottom:1px solid var(--border-soft); cursor:pointer; }
+      .sx-row:hover { background:var(--hover); }
+      .sx-row.sel { background:var(--hover); box-shadow:inset 2px 0 0 var(--accent); }
+      .sx-line { display:flex; gap:6px; align-items:center; min-width:0; }
+      .sx-target { font:11.5px var(--mono); color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+      .sx-meta { color:var(--muted); font-size:10.5px; margin-top:3px; display:flex; gap:8px; align-items:center; }
+      .sx-row.rejected .sx-target { color:var(--muted); text-decoration:line-through; }
+      .sx-state { font:600 9px/1 var(--mono); text-transform:uppercase; letter-spacing:.04em; border-radius:3px; padding:2px 5px; border:1px solid var(--border); }
+      .sx-state.confirmed { color:var(--accent-fg); border-color:var(--accent-bd); }
+      .sx-state.rejected { color:var(--muted); }
+      .sx-gone { color:var(--muted); font-style:italic; }
+      .sx-empty { color:var(--muted); font-size:12px; padding:14px 12px; }
+      .sx-message { flex:1; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:13px; }
+      .sx-skel { display:flex; flex-direction:column; gap:6px; padding:9px 10px; border-bottom:1px solid var(--border-soft); }
+      .sx-evidence { flex:1; min-width:0; border-right:1px solid var(--border); display:flex; flex-direction:column; min-height:0; }
+      .sx-detail { width:360px; flex:none; display:flex; flex-direction:column; min-height:0; overflow:auto; }
       /* Rules modal - same card language as the suggestions list */
       .rule-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 4px; border-bottom: 1px solid var(--border-soft); }
       .rule-info { flex: 1 1 auto; min-width: 0; }
@@ -861,9 +872,9 @@
       <button id="tab-graph" class="rail-item on" title="Graph"><svg class="ic" viewBox="0 0 24 24"><use href="#i-graph"/></svg><span class="lbl">Graph</span></button>
       <button id="tab-flame" class="rail-item" title="Flame"><svg class="ic" viewBox="0 0 24 24"><use href="#i-flame"/></svg><span class="lbl">Flame</span></button>
       <button id="tab-libs" class="rail-item" title="Libraries"><svg class="ic" viewBox="0 0 24 24"><use href="#i-lib"/></svg><span class="lbl">Libraries</span></button>
+      <button id="tab-suggest" class="rail-item" title="Suggestions"><svg class="ic" viewBox="0 0 24 24"><use href="#i-bulb"/></svg><span class="lbl">Suggestions</span></button>
       <button id="tab-run" class="rail-item" title="Mod"><svg class="ic" viewBox="0 0 24 24"><use href="#i-run"/></svg><span class="lbl">Mod</span></button>
       <span class="rail-div"></span>
-      <button id="suggest-btn" class="rail-item" title="Suggestions"><svg class="ic" viewBox="0 0 24 24"><use href="#i-bulb"/></svg><span class="lbl">Suggestions</span></button>
       <button id="rules-btn" class="rail-item" title="Rules"><svg class="ic" viewBox="0 0 24 24"><use href="#i-rules"/></svg><span class="lbl">Rules</span></button>
       <button id="diff-btn" class="rail-item" title="Diff"><svg class="ic" viewBox="0 0 24 24"><use href="#i-diff"/></svg><span class="lbl">Diff</span></button>
       <button id="file-capture" class="rail-item" title="Capture"><svg class="ic" viewBox="0 0 24 24"><use href="#i-record"/></svg><span class="lbl">Capture</span></button>
@@ -934,6 +945,7 @@
         </div>
         <div id="flame"></div>
         <div id="libs" class="hidden"></div>
+        <div id="suggest" class="hidden"></div>
         <div id="run" class="hidden"></div>
         <div id="empty-state">
           <img class="es-logo" src="./assets/logo.svg" width="88" height="88" alt="Anubee" />

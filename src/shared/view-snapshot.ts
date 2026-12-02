@@ -8,7 +8,7 @@ export interface SearchView { text: string; caseSensitive: boolean; scope: Searc
 export interface RendererView {
   activeRunId: number | null
   engine: 'syscall' | 'func'
-  view: 'graph' | 'flame' | 'libs' | 'run'
+  view: 'graph' | 'flame' | 'libs' | 'run' | 'suggest'
   compare: { runId: number; diffMode: 'all' | 'only-in-A' | 'only-in-B' | 'tagged' } | null
   filter: Filter                      // filter the table shows: pass to list_events/count_events as-is
   search: SearchView | null           // search popup state; null when its text is blank
