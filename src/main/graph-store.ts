@@ -6,7 +6,9 @@ import type { SearchPage } from '@shared/search'
 import { capSlice, labelForId, mergeGraphs, setsFromChain, type GraphNode, type GraphEdge, type GraphSlice, type HighlightSets } from '@shared/graph-shape'
 import type { TableRow } from '@shared/table'
 import type { StackRollup } from '@shared/flame-shape'
-import { compileWhere, SequenceMatcher, aggregate, applyMinOccurrences, resolveRules, BUILTIN_RULES, type Rule, type RuleScope, type Suggestion } from '@shared/rasp-heuristics'
+import { compileWhere, SequenceMatcher, foldGroups, resolveRules, BUILTIN_RULES, type Occurrence, type Rule, type RuleScope, type Suggestion } from '@shared/rasp-heuristics'
+import type { RaspCategory } from '@shared/project-store'
+import { CREATE_MATCH_TABLE, rulesFingerprint } from './match-table'
 import { presenceOf, type DiffRow, type MergedSlice, type MergedNode } from '@shared/diff'
 import { parseHexAddr, moduleRelative, baseKey, type OffsetRow } from '@shared/origins'
 import { parseFrameSymbol } from '@shared/frame-symbol'
@@ -202,6 +204,14 @@ export class GraphStore {
   // runId -> (module basename -> full load path). Feeds module-origin's
   // three-way classification; first write wins on a basename collision.
   private libmap = new Map<number, Map<string, string>>()
+
+  // RASP match table bookkeeping. `matchFp`: runId -> fingerprint of the rules
+  // its rasp_match rows were completely built with. `matchInflight`: the build
+  // currently running for a run, so concurrent readers share it.
+  private matchTableReady = false
+  private matchFp = new Map<number, string>()
+  private matchInflight = new Map<number, { fp: string; done: Promise<boolean> }>()
+  private builds = 0
 
   moduleBase(runId: number, pid: number, module: string): bigint | undefined {
     return this.modmap.get(runId)?.get(baseKey(pid, module))
@@ -866,51 +876,138 @@ export class GraphStore {
   // scan still completes, it is just no longer silent.
   private static readonly SUGGEST_ROW_BUDGET = 250_000
 
+  // Builds started (completed or failed), for tests pinning the reuse rules.
+  get matchBuilds(): number { return this.builds }
+
+  // Make sure rasp_match holds a complete build of `rules` for the run. Resolves
+  // true when it does, false when the build failed (its rows are removed and no
+  // fingerprint is kept, so the next read retries). Concurrent callers with the
+  // same rules share one build; different rules wait for it, then rebuild.
+  async ensureMatches(runId: number, rules: Rule[]): Promise<boolean> {
+    const rid = this.resolveRun(runId)
+    const effective = rules.filter(r => r.enabled)
+    const fp = rulesFingerprint(effective)
+    for (;;) {
+      const running = this.matchInflight.get(rid)
+      if (running) {
+        if (running.fp === fp) return running.done
+        await running.done
+        continue
+      }
+      if (this.matchFp.get(rid) === fp) return true
+      const done = this.buildMatches(rid, effective, fp)
+      const entry = { fp, done }
+      this.matchInflight.set(rid, entry)
+      try {
+        return await done
+      } finally {
+        if (this.matchInflight.get(rid) === entry) this.matchInflight.delete(rid)
+      }
+    }
+  }
+
+  // Score the run against `rules` and stream every completed occurrence into
+  // rasp_match. compileWhere bounds the scan to real candidates; the matcher is
+  // the scoring authority, driven page by page so match state survives a page
+  // boundary, and drained per page so hits never pile up on the JS heap.
+  private async buildMatches(rid: number, rules: Rule[], fp: string): Promise<boolean> {
+    this.builds++
+    this.matchFp.delete(rid)
+    try {
+      if (!this.matchTableReady) {
+        await this.conn().run(CREATE_MATCH_TABLE)
+        this.matchTableReady = true
+      }
+      await this.conn().run(`DELETE FROM rasp_match WHERE run_id = ${rid}`)
+      if (rules.length > 0) {
+        const where = compileWhere(rules)
+        const matcher = new SequenceMatcher(rules, undefined, { paths: this.modulePaths(rid) })
+        let offset = 0
+        let admitted = 0
+        let occ = 0
+        for (;;) {
+          const rows = await this.rows(
+            `SELECT to_json(ev) AS js FROM ev WHERE run_id = ${rid} AND type = 'syscall' AND span IS NULL AND (${where})
+             ORDER BY id LIMIT ${this.suggestPage} OFFSET ${offset}`,
+          )
+          for (const r of rows) {
+            const { run_id: _drop, ...ev } = JSON.parse(r.js as string)
+            matcher.push(ev as SyscallEvent)
+          }
+          occ = await this.appendMatches(rid, matcher.drain(), occ)
+          admitted += rows.length
+          if (rows.length < this.suggestPage) break
+          offset += rows.length
+        }
+        if (admitted > GraphStore.SUGGEST_ROW_BUDGET) {
+          console.warn(
+            `suggest: ${admitted} candidate rows admitted (budget ${GraphStore.SUGGEST_ROW_BUDGET}) - ` +
+            `a rule is likely over-broad; check any op:'any' steps`,
+          )
+        }
+        const { dropped } = matcher.finish()
+        if (dropped > 0) {
+          console.warn(`suggest: ${dropped} in-flight sequence matches dropped at the cap; suggestions may be incomplete`)
+        }
+      }
+      this.matchFp.set(rid, fp)
+      return true
+    } catch (e) {
+      // Defense in depth: a compiled rule DuckDB rejects (e.g. an RE2-incompatible
+      // regex that bypassed validation) must not break the whole suggestions panel,
+      // nor leave a half-built table behind to be served as if complete.
+      console.error(`suggest: rule query failed, returning no suggestions: ${(e as Error).message}`)
+      try { await this.conn().run(`DELETE FROM rasp_match WHERE run_id = ${rid}`) } catch { /* no table yet */ }
+      return false
+    }
+  }
+
+  // Append one page's occurrences; returns the next free occurrence id.
+  private async appendMatches(rid: number, hits: Occurrence[], occ: number): Promise<number> {
+    if (hits.length === 0) return occ
+    const app = await this.conn().createAppender('rasp_match')
+    try {
+      for (const h of hits) {
+        const id = BigInt(occ++)
+        for (const st of h.steps) {
+          app.appendInteger(rid)
+          app.appendVarchar(h.ruleId)
+          app.appendVarchar(h.target)
+          app.appendVarchar(h.category)
+          app.appendBigInt(id)
+          app.appendInteger(st.step)
+          app.appendBigInt(BigInt(st.eventId))
+          app.appendInteger(st.tid)
+          if (st.gap === null) app.appendNull()
+          else app.appendInteger(st.gap)
+          app.endRow()
+        }
+      }
+      app.flushSync()
+    } finally {
+      app.closeSync()
+    }
+    return occ
+  }
+
   // Score the run against a resolved rule set. Main resolves built-in + global +
   // project rules and passes them in; when omitted we default to the enabled
-  // built-ins so single-arg callers (tests) keep working. compileWhere bounds the
-  // scan to real candidates; the matcher is the scoring authority and is driven
-  // page by page so match state survives a page boundary.
+  // built-ins so single-arg callers (tests) keep working. Rows come from the
+  // match table, built once per rule set; the minOccurrences floor and the fold
+  // into (target, category) rows happen in foldGroups.
   async suggest(runId?: number, rules?: Rule[]): Promise<Suggestion[]> {
     const rid = this.resolveRun(runId)
     const effective = (rules ?? resolveRules(BUILTIN_RULES, EMPTY_SCOPE, EMPTY_SCOPE)).filter(r => r.enabled)
     if (effective.length === 0) return []
-    const where = compileWhere(effective)
-    const matcher = new SequenceMatcher(effective, undefined, { paths: this.modulePaths(rid) })
-    let offset = 0
-    let admitted = 0
-    for (;;) {
-      let rows
-      try {
-        rows = await this.rows(
-          `SELECT to_json(ev) AS js FROM ev WHERE run_id = ${rid} AND type = 'syscall' AND span IS NULL AND (${where})
-           ORDER BY id LIMIT ${this.suggestPage} OFFSET ${offset}`,
-        )
-      } catch (e) {
-        // Defense in depth: a compiled rule DuckDB rejects (e.g. an RE2-incompatible
-        // regex that bypassed validation) must not break the whole suggestions panel.
-        console.error(`suggest: rule query failed, returning no suggestions: ${(e as Error).message}`)
-        return []
-      }
-      for (const r of rows) {
-        const { run_id: _drop, ...ev } = JSON.parse(r.js as string)
-        matcher.push(ev as SyscallEvent)
-      }
-      admitted += rows.length
-      if (rows.length < this.suggestPage) break
-      offset += rows.length
-    }
-    if (admitted > GraphStore.SUGGEST_ROW_BUDGET) {
-      console.warn(
-        `suggest: ${admitted} candidate rows admitted (budget ${GraphStore.SUGGEST_ROW_BUDGET}) - ` +
-        `a rule is likely over-broad; check any op:'any' steps`,
-      )
-    }
-    const { hits, dropped } = matcher.finish()
-    if (dropped > 0) {
-      console.warn(`suggest: ${dropped} in-flight sequence matches dropped at the cap; suggestions may be incomplete`)
-    }
-    return aggregate(applyMinOccurrences(hits, effective))
+    if (!(await this.ensureMatches(rid, effective))) return []
+    const rows = await this.rows(
+      `SELECT rule_id, target, category, count(DISTINCT occ) AS occurrences, min(occ) AS first_occ
+       FROM rasp_match WHERE run_id = ${rid} GROUP BY rule_id, target, category`,
+    )
+    return foldGroups(rows.map(r => ({
+      ruleId: r.rule_id as string, target: r.target as string, category: r.category as RaspCategory,
+      occurrences: Number(r.occurrences), firstOcc: Number(r.first_occ),
+    })), effective)
   }
 
   // The run's module load-path table, as plain data for the pure classifier.
@@ -1039,6 +1136,9 @@ export class GraphStore {
     this.runsMap.clear()
     this.modmap.clear()
     this.libmap.clear()
+    this.matchTableReady = false
+    this.matchFp.clear()
+    this.matchInflight.clear()
     this.activeRunId = undefined
     this.nextRunId = 1
   }
