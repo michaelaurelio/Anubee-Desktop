@@ -92,6 +92,8 @@ function when(iso: string | undefined): string {
 export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): SuggestViewApi {
   // ---- state ---------------------------------------------------------------
   let active = false
+  let dataSig = ''                  // the lists the evidence was last read against
+  const savedScroll = { rows: 0, occs: 0 }
   let epoch = 0
   let tab: Tab = 'open'
   let runId: number | undefined
@@ -193,23 +195,30 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
   }
 
   // ---- evidence ---------------------------------------------------------------
+  // The occurrence list is a contiguous window of pages, [winStart, winStart +
+  // occs.length) in first-event order: scrolling grows it at either end, and a
+  // strip tick far from it replaces it with the page holding that occurrence,
+  // so no click ever walks every page in between.
   let subject: Subject | null = null
   let occs: EvidenceOccurrence[] = []
+  let winStart = 0
   let occTotal = 0
   let positions: EvidencePositions | null = null
-  const events = new Map<number, SyscallEvent>()
+  // Records of the current load only: a fresh map per load, so a slow read for
+  // a previous subject or run can never fill this one with its records.
+  let events = new Map<number, SyscallEvent>()
   let selOcc: number | null = null
   let selEvent: number | null = null
   let evEpoch = 0
-  let evDirty = true          // set by refresh(): the next render re-reads evidence
-  let loadingMore: Promise<void> | null = null
+  let evDirty = true          // set by refresh() when the data changed: the next render re-reads evidence
+  let paging: Promise<void> | null = null
 
   const ruleById = (id: string): Rule | undefined => rules.find(r => r.id === id)
 
-  async function fetchEvents(items: EvidenceOccurrence[], rid: number): Promise<void> {
-    const ids = [...new Set(items.flatMap(o => o.steps.map(s => s.eventId)))].filter(id => !events.has(id))
+  async function fetchEvents(items: EvidenceOccurrence[], rid: number, into: Map<number, SyscallEvent>): Promise<void> {
+    const ids = [...new Set(items.flatMap(o => o.steps.map(st => st.eventId)))].filter(id => !into.has(id))
     for (let i = 0; i < ids.length; i += EVENTS_PER_CALL) {
-      for (const e of await deps.eventsByIds(ids.slice(i, i + EVENTS_PER_CALL), rid)) events.set(e.id, e)
+      for (const e of await deps.eventsByIds(ids.slice(i, i + EVENTS_PER_CALL), rid)) into.set(e.id, e)
     }
   }
 
@@ -217,8 +226,11 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
     evEpoch++
     subject = null
     occs = []
+    winStart = 0
     occTotal = 0
     positions = null
+    events = new Map()
+    paging = null
     selOcc = null
     selEvent = null
     evHead.innerHTML = ''
@@ -229,32 +241,42 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
     renderDetail()
   }
 
+  // What to land on again after a re-read: the selected occurrence by its first
+  // event (occurrence ids are renumbered by a rebuild, event ids are not) and
+  // the selected record.
+  interface Keep { firstEvent: number; event: number | null }
+
   // Point the evidence pane at `next`, re-reading only when the subject changed
-  // or a refresh marked the data stale. A refresh keeps the selected record when
-  // its occurrence is still in the first page.
+  // or a refresh found the data changed. A re-read keeps the selected record.
   function syncEvidence(next: Subject | null): void {
     if (next === null) { clearEvidence(); return }
     if (subject && subject.key === next.key && !evDirty) { subject = next; paintHead(); return }
-    const keep = subject && subject.key === next.key ? { occ: selOcc, event: selEvent } : null
+    const cur = occs.find(o => o.occ === selOcc)
+    const keep: Keep | null = subject && subject.key === next.key && cur
+      ? { firstEvent: cur.steps[0].eventId, event: selEvent } : null
     evDirty = false
     void loadEvidence(next, keep)
   }
 
-  async function loadEvidence(next: Subject, keep: { occ: number | null; event: number | null } | null): Promise<void> {
+  async function loadEvidence(next: Subject, keep: Keep | null): Promise<void> {
     const my = ++evEpoch
+    const scroll = keep ? occList.scrollTop : 0
     subject = next
     occs = []
+    winStart = 0
     occTotal = 0
     positions = null
-    events.clear()
-    loadingMore = null
+    const into = new Map<number, SyscallEvent>()
+    events = into
+    paging = null
     selOcc = null
     selEvent = null
     paintHead()
-    strip.innerHTML = ''
-    occList.innerHTML = ''
+    if (!keep) { strip.innerHTML = ''; occList.innerHTML = '' }
     renderDetail()
     if (!next.matched) {
+      strip.innerHTML = ''
+      occList.innerHTML = ''
       stripWrap.classList.add('hidden')
       occList.appendChild(el('div', 'sx-nomatch',
         'No enabled rule matches this target on this run any more, so there are no records to show. ' +
@@ -264,32 +286,46 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
     stripWrap.classList.remove('hidden')
     const rid = runId
     if (rid === undefined) return
+    let page: OccurrencePage
+    let pos: EvidencePositions
+    let start = 0
     try {
-      const [page, pos] = await Promise.all([
-        deps.occurrences(rid, next.target, next.category, 0, PAGE),
-        deps.positions(rid, next.target, next.category),
-      ])
-      await fetchEvents(page.items, rid)
-      if (my !== evEpoch) return
-      occs = page.items
-      occTotal = page.total
-      positions = pos
+      if (keep) {
+        pos = await deps.positions(rid, next.target, next.category)
+        const at = pos.points.findIndex(p => p.eventId === keep.firstEvent)
+        start = at < 0 ? 0 : Math.floor(at / PAGE) * PAGE
+        page = await deps.occurrences(rid, next.target, next.category, start, PAGE)
+      } else {
+        [page, pos] = await Promise.all([
+          deps.occurrences(rid, next.target, next.category, 0, PAGE),
+          deps.positions(rid, next.target, next.category),
+        ])
+      }
+      await fetchEvents(page.items, rid, into)
     } catch (e) {
       if (my !== evEpoch) return
       console.error('suggestions: evidence read failed', e)
+      strip.innerHTML = ''
+      occList.innerHTML = ''
       occList.appendChild(el('div', 'sx-empty', 'Could not read the records for this suggestion.'))
       return
     }
-    const kept = keep?.occ !== null && keep?.occ !== undefined ? occs.find(o => o.occ === keep.occ) : undefined
+    if (my !== evEpoch) return
+    occs = page.items
+    winStart = start
+    occTotal = page.total
+    positions = pos
+    const kept = keep ? occs.find(o => o.steps[0]?.eventId === keep.firstEvent) : undefined
     const first = kept ?? occs[0]
     if (first) {
       selOcc = first.occ
-      selEvent = kept && keep?.event !== null && first.steps.some(s => s.eventId === keep?.event)
-        ? keep!.event : first.steps[0]?.eventId ?? null
+      selEvent = kept && keep?.event != null && kept.steps.some(st => st.eventId === keep.event)
+        ? keep.event : first.steps[0]?.eventId ?? null
     }
-    paintStrip()
-    appendOccurrences(occs, 0)
+    occList.innerHTML = ''
+    appendOccurrences(occs, winStart, 'end')
     markSelection()
+    if (kept) occList.scrollTop = scroll
     renderDetail()
   }
 
@@ -321,14 +357,18 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
     }
   }
 
-  function appendOccurrences(items: EvidenceOccurrence[], startIndex: number): void {
+  // `startIndex` is the global index of items[0], for the 1-based numbering.
+  function appendOccurrences(items: EvidenceOccurrence[], startIndex: number, where: 'start' | 'end'): void {
+    const frag = document.createDocumentFragment()
     items.forEach((o, i) => {
       const box = occurrenceEl(o, startIndex + i + 1, ruleById(o.ruleId), events)
       for (const r of box.querySelectorAll<HTMLElement>('.sx-rec')) {
         r.onclick = () => selectRecord(Number(r.dataset.occ), Number(r.dataset.event))
       }
-      occList.appendChild(box)
+      frag.appendChild(box)
     })
+    if (where === 'end') occList.appendChild(frag)
+    else occList.insertBefore(frag, occList.firstChild)
   }
 
   function markSelection(): void {
@@ -348,46 +388,82 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
     renderDetail()
   }
 
-  function loadMore(): Promise<void> {
-    if (loadingMore) return loadingMore
-    if (!subject || runId === undefined || occs.length >= occTotal) return Promise.resolve()
+  // Grow the window by one page at its end ('next') or its start ('prev').
+  // Growing at the start keeps what is on screen in place.
+  function loadPage(dir: 'next' | 'prev'): Promise<void> {
+    if (paging) return paging
+    if (!subject || runId === undefined) return Promise.resolve()
+    const end = winStart + occs.length
+    if (dir === 'next' ? end >= occTotal : winStart === 0) return Promise.resolve()
+    const offset = dir === 'next' ? end : Math.max(0, winStart - PAGE)
+    const limit = dir === 'next' ? PAGE : winStart - offset
     const my = evEpoch
     const rid = runId
     const s = subject
-    const start = occs.length
-    loadingMore = (async () => {
+    const into = events
+    paging = (async () => {
       try {
-        const page = await deps.occurrences(rid, s.target, s.category, start, PAGE)
-        await fetchEvents(page.items, rid)
+        const page = await deps.occurrences(rid, s.target, s.category, offset, limit)
+        await fetchEvents(page.items, rid, into)
         if (my !== evEpoch) return
-        occs = occs.concat(page.items)
         occTotal = page.total
-        appendOccurrences(page.items, start)
+        if (dir === 'next') {
+          occs = occs.concat(page.items)
+          appendOccurrences(page.items, offset, 'end')
+        } else {
+          const before = occList.scrollHeight
+          occs = page.items.concat(occs)
+          winStart = offset
+          appendOccurrences(page.items, offset, 'start')
+          occList.scrollTop += occList.scrollHeight - before
+        }
         markSelection()
       } catch (e) {
         console.error('suggestions: evidence page failed', e)
       } finally {
-        if (my === evEpoch) loadingMore = null
+        if (my === evEpoch) paging = null
       }
     })()
-    return loadingMore
+    return paging
   }
 
-  // A strip tick can point past the loaded pages; load up to it first.
+  // Jump to the occurrence at global `index`: grow the window when it is one
+  // page away, otherwise replace the window with the page that holds it.
   async function selectOccurrenceAt(index: number): Promise<void> {
+    if (!subject || runId === undefined) return
     const my = evEpoch
-    while (occs.length <= index && occs.length < occTotal && my === evEpoch) {
-      const before = occs.length
-      await loadMore()
-      if (occs.length === before) break
+    const end = winStart + occs.length
+    if (index >= end && index < end + PAGE) await loadPage('next')
+    else if (index < winStart && index >= winStart - PAGE) await loadPage('prev')
+    else if (index < winStart || index >= end) {
+      await paging
+      if (my !== evEpoch) return
+      const offset = Math.floor(index / PAGE) * PAGE
+      const rid = runId
+      const s = subject
+      const into = events
+      try {
+        const page = await deps.occurrences(rid, s.target, s.category, offset, PAGE)
+        await fetchEvents(page.items, rid, into)
+        if (my !== evEpoch) return
+        occs = page.items
+        winStart = offset
+        occTotal = page.total
+        occList.innerHTML = ''
+        appendOccurrences(occs, winStart, 'end')
+      } catch (e) {
+        console.error('suggestions: evidence page failed', e)
+        return
+      }
     }
     if (my !== evEpoch) return
-    const o = occs[index]
+    const o = occs[index - winStart]
     if (o) selectRecord(o.occ, o.steps[0].eventId)
   }
 
   occList.addEventListener('scroll', () => {
-    if (occList.scrollTop + occList.clientHeight >= occList.scrollHeight - 40) void loadMore()
+    if (occList.scrollTop <= 40 && winStart > 0) void loadPage('prev')
+    else if (occList.scrollTop + occList.clientHeight >= occList.scrollHeight - 40) void loadPage('next')
   })
 
   // ---- detail -----------------------------------------------------------------
@@ -538,10 +614,14 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
   async function moveRecord(step: number): Promise<void> {
     const flat = (): { occ: number; eventId: number }[] => occs.flatMap(o => o.steps.map(s => ({ occ: o.occ, eventId: s.eventId })))
     let list = flat()
-    const i = list.findIndex(r => r.occ === selOcc && r.eventId === selEvent)
-    if (step > 0 && i === list.length - 1 && occs.length < occTotal) {
-      await loadMore()
+    let i = list.findIndex(r => r.occ === selOcc && r.eventId === selEvent)
+    if (step > 0 && i === list.length - 1 && winStart + occs.length < occTotal) {
+      await loadPage('next')
       list = flat()
+    } else if (step < 0 && i === 0 && winStart > 0) {
+      await loadPage('prev')
+      list = flat()
+      i = list.findIndex(r => r.occ === selOcc && r.eventId === selEvent)
     }
     const j = Math.min(list.length - 1, Math.max(0, i + step))
     if (j < 0 || j === i) return
@@ -617,9 +697,11 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
 
     listTitle.textContent = tab === 'open' ? 'Suggestions' : 'Reviewed'
     funnel.classList.toggle('active', !isDefaultFilter(filters[tab]))
+    const rowsScroll = rows.scrollTop
     rows.innerHTML = ''
     if (tab === 'open') renderOpenList(open)
     else renderReviewedList(reviewed)
+    rows.scrollTop = rowsScroll
   }
 
   function renderOpenList(open: OpenItem[]): void {
@@ -722,10 +804,15 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
       const rid = runId
       const [s, ix, rs] = await Promise.all([deps.suggest(rid), deps.index(rid), deps.rules(rid)])
       if (my !== epoch) return
+      // Coming back to the view re-reads the lists, but the evidence is re-read
+      // only when what it depends on changed (a rule edit, an MCP write), so
+      // the selected record and the scroll survive a plain return.
+      const sig = JSON.stringify([s, ix, rs])
+      if (sig !== dataSig) evDirty = true
+      dataSig = sig
       all = s
       index = ix
       rules = rs
-      evDirty = true
     } catch (e) {
       if (my !== epoch) return
       console.error('suggestions: refresh failed', e)
@@ -751,13 +838,23 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
     undoPrompt = null
     clearEvidence()
     evDirty = true
+    dataSig = ''
   }
 
   // Keys and refreshes only run while the view is on screen; showView calls
   // refresh() right after activating it.
+  // Hiding the view can drop its scroll offsets; keep them and put them back.
   function setActive(on: boolean): void {
+    if (active && !on) {
+      savedScroll.rows = rows.scrollTop
+      savedScroll.occs = occList.scrollTop
+      closePop()
+    }
+    if (!active && on) {
+      rows.scrollTop = savedScroll.rows
+      occList.scrollTop = savedScroll.occs
+    }
     active = on
-    if (!on) closePop()
   }
 
   return { refresh, reset, setActive }

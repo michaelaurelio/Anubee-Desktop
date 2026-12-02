@@ -539,3 +539,111 @@ describe('actions, batch and keyboard', () => {
       'j/k suggestion · ↑/↓ record · c confirm · r reject · u undo · x select · f filter · Ctrl+Enter open in Graph')
   })
 })
+
+describe('final review fixes', () => {
+  const key = (k: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }))
+  const selEvent = (h: Harness) => h.host.querySelector('.sx-rec.sel')?.getAttribute('data-event')
+
+  it('clicking a far tick loads only the page holding it', async () => {
+    const occ = occurrencesOf(500)
+    const h = evidenceHarness(500, { occurrences: occ, positions: positionsOf(500) })
+    await shown(h)
+    await flush()
+    ;(h.host.querySelectorAll<HTMLElement>('.sx-strip .sx-tick')[420]).click()
+    await flush()
+    expect(occ.mock.calls.map(c => c[3])).toEqual([0, 400])
+    expect(selEvent(h)).toBe('4210')
+    expect(h.host.querySelector('.sx-occ .sx-occ-head')?.textContent).toContain('occurrence 401 ')
+    const list = h.host.querySelector('.sx-occs') as HTMLElement
+    list.dispatchEvent(new Event('scroll'))
+    await flush()
+    expect(occ.mock.calls.map(c => c[3])).toContain(350)
+    expect(h.host.querySelector('.sx-occ .sx-occ-head')?.textContent).toContain('occurrence 351 ')
+    expect(selEvent(h)).toBe('4210')
+  })
+
+  it('returning to the view keeps the record without re-reading the evidence', async () => {
+    const occ = occurrencesOf(4)
+    const h = evidenceHarness(4, { occurrences: occ })
+    const view = await shown(h)
+    await flush()
+    key('ArrowDown'); key('ArrowDown')
+    expect(selEvent(h)).toBe('20')
+    view.setActive(false)
+    view.setActive(true)
+    await view.refresh()
+    await flush()
+    expect(occ).toHaveBeenCalledTimes(1)
+    expect(selEvent(h)).toBe('20')
+  })
+
+  it('restores the occurrence list scroll when the view comes back', async () => {
+    const h = evidenceHarness()
+    const view = await shown(h)
+    await flush()
+    const list = h.host.querySelector('.sx-occs') as HTMLElement
+    list.scrollTop = 120
+    view.setActive(false)
+    list.scrollTop = 0
+    view.setActive(true)
+    expect(list.scrollTop).toBe(120)
+  })
+
+  it('a rebuild keeps the selected record by event id', async () => {
+    let shift = 0
+    const base = occurrencesOf(4)
+    const occ = vi.fn(async (r: number, t: string, c: string, o: number, l: number) => {
+      const p = await base(r, t, c, o, l)
+      return { ...p, items: p.items.map(x => ({ ...x, occ: x.occ + shift })) }
+    })
+    const basePos = positionsOf(4)
+    const pos = vi.fn(async () => {
+      const p = await basePos()
+      return { ...p, points: p.points.map(x => ({ ...x, occ: x.occ + shift })) }
+    })
+    let rules = RULES
+    const h = evidenceHarness(4, { occurrences: occ, positions: pos, rules: vi.fn(async () => rules) })
+    const view = await shown(h)
+    await flush()
+    key('ArrowDown'); key('ArrowDown')
+    expect(selEvent(h)).toBe('20')
+    shift = 100
+    rules = RULES.map(r => ({ ...r, maxGap: 9 }))
+    await view.refresh()
+    await flush()
+    expect(occ).toHaveBeenCalledTimes(2)
+    expect(selEvent(h)).toBe('20')
+  })
+
+  it("never shows another run's record after a run switch", async () => {
+    let rid = 1
+    let releaseRun1!: () => void
+    const run1Events = new Promise<void>(r => { releaseRun1 = r })
+    let releaseRun2!: () => void
+    const run2Page = new Promise<void>(r => { releaseRun2 = r })
+    const base = occurrencesOf(4)
+    const h = evidenceHarness(4, {
+      runId: () => rid,
+      occurrences: vi.fn(async (r: number, t: string, c: string, o: number, l: number) => {
+        if (r === 2) await run2Page
+        return base(r, t, c, o, l)
+      }),
+      eventsByIds: vi.fn(async (ids: number[], r: number) => {
+        if (r === 1) await run1Events
+        return ids.map(id => evt(id, `/run${r}/maps`))
+      }),
+    })
+    const view = await shown(h)
+    await flush()
+    rid = 2
+    view.reset()
+    const second = view.refresh()
+    await flush()
+    releaseRun1()
+    await flush()
+    releaseRun2()
+    await second
+    await flush()
+    expect(h.host.querySelector('.sx-evidence .sx-val')?.textContent).toBe('/run2/maps')
+  })
+})
