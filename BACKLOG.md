@@ -23,6 +23,17 @@ per-run DuckDB match table. See `DOCUMENTATION.md`'s "The match table" and
 - **Open in Graph does not switch the table to the syscall engine** (spec call
   #8 dropped): the funcs engine is active only on runs with no syscall records,
   which have no suggestions.
+- **Evidence reads are not atomic against a rebuild.** `matchIndex` and
+  `matchOccurrences` run several queries; a rules save that rebuilds the same
+  run's rows in between can hand back a briefly mismatched page (the view's
+  refresh right after replaces it). Fix: a per-run gate so reads wait for any
+  build and builds wait for active reads, or build under a new generation id.
+- **A failed Confirm / Reject / Undo write only logs.** The in-memory tags or
+  dismissals move before the write; a failure shows in the app log, not as a toast.
+- **A mixed Undo batch writes the sidecar twice** (tags, then dismissals).
+- **Test gaps:** failed-build cleanup after rows were already appended (the
+  current test fails on the first query), and a concurrent read with different
+  rules waiting for a running build and then rebuilding.
 
 ## Shipped (2026-11-29) - Run tab (mod runs)
 
