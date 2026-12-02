@@ -8,7 +8,8 @@ import type { TableRow } from '@shared/table'
 import type { StackRollup } from '@shared/flame-shape'
 import { compileWhere, SequenceMatcher, foldGroups, resolveRules, BUILTIN_RULES, type Occurrence, type Rule, type RuleScope, type Suggestion } from '@shared/rasp-heuristics'
 import type { RaspCategory } from '@shared/project-store'
-import { CREATE_MATCH_TABLE, rulesFingerprint } from './match-table'
+import { CREATE_MATCH_TABLE, keptGroupsCte, rulesFingerprint } from './match-table'
+import type { EvidencePositions, MatchIndexEntry, OccurrencePage } from '@shared/suggest-evidence'
 import { presenceOf, type DiffRow, type MergedSlice, type MergedNode } from '@shared/diff'
 import { parseHexAddr, moduleRelative, baseKey, type OffsetRow } from '@shared/origins'
 import { parseFrameSymbol } from '@shared/frame-symbol'
@@ -1008,6 +1009,127 @@ export class GraphStore {
       ruleId: r.rule_id as string, target: r.target as string, category: r.category as RaspCategory,
       occurrences: Number(r.occurrences), firstOcc: Number(r.first_occ),
     })), effective)
+  }
+
+  // The match rows that survive the minOccurrences floor, as a CTE pair
+  // (`kept`, then `m`) scoped to one run. Every evidence read goes through it so
+  // what the view shows is exactly what suggest() counts.
+  private keptMatchesCte(rid: number, rules: Rule[]): string {
+    return `${keptGroupsCte(rid, rules)},
+      m AS (SELECT x.* FROM rasp_match x JOIN kept k
+              ON x.rule_id = k.rule_id AND x.target = k.target AND x.category = k.category
+            WHERE x.run_id = ${rid})`
+  }
+
+  // Per suggestion row: the rules behind it (occurrences descending) and the
+  // threads involved. Rows come out in suggest()'s order (first occurrence first).
+  async matchIndex(runId: number, rules: Rule[]): Promise<MatchIndexEntry[]> {
+    const rid = this.resolveRun(runId)
+    const effective = rules.filter(r => r.enabled)
+    if (effective.length === 0 || !(await this.ensureMatches(rid, effective))) return []
+    const cte = this.keptMatchesCte(rid, effective)
+    const ruleRows = await this.rows(
+      `WITH ${cte} SELECT target, category, rule_id, count(DISTINCT occ) AS n, min(occ) AS first
+       FROM m GROUP BY target, category, rule_id`,
+    )
+    const tidRows = await this.rows(`WITH ${cte} SELECT DISTINCT target, category, tid FROM m`)
+    const out = new Map<string, MatchIndexEntry & { first: number }>()
+    const key = (t: unknown, c: unknown): string => `${t as string}\u0000${c as string}`
+    for (const r of ruleRows) {
+      const k = key(r.target, r.category)
+      let e = out.get(k)
+      if (!e) {
+        e = { target: r.target as string, category: r.category as RaspCategory, rules: [], tids: [], first: Infinity }
+        out.set(k, e)
+      }
+      e.rules.push({ ruleId: r.rule_id as string, occurrences: Number(r.n) })
+      e.first = Math.min(e.first, Number(r.first))
+    }
+    for (const r of tidRows) out.get(key(r.target, r.category))?.tids.push(Number(r.tid))
+    return [...out.values()]
+      .sort((a, b) => a.first - b.first)
+      .map(({ first: _f, ...e }) => ({
+        ...e,
+        rules: e.rules.sort((a, b) => b.occurrences - a.occurrences || a.ruleId.localeCompare(b.ruleId)),
+        tids: e.tids.sort((a, b) => a - b),
+      }))
+  }
+
+  // One page of a suggestion row's occurrences, ordered by first event id, each
+  // with its steps in event order.
+  async matchOccurrences(
+    runId: number, rules: Rule[], target: string, category: RaspCategory, offset: number, limit: number,
+  ): Promise<OccurrencePage> {
+    const rid = this.resolveRun(runId)
+    const effective = rules.filter(r => r.enabled)
+    if (effective.length === 0 || !(await this.ensureMatches(rid, effective))) return { total: 0, items: [] }
+    const page = clampPage({ limit, offset }, 1, 50)
+    const cte = this.keptMatchesCte(rid, effective)
+    const total = await this.scalar(
+      `WITH ${cte} SELECT count(DISTINCT occ) AS n FROM m WHERE target = ? AND category = ?`, [target, category])
+    const heads = await this.rows(
+      `WITH ${cte} SELECT occ, any_value(rule_id) AS rule_id, min(event_id) AS first
+       FROM m WHERE target = ? AND category = ? GROUP BY occ ORDER BY first, occ
+       LIMIT ${page.limit} OFFSET ${page.offset}`,
+      [target, category],
+    )
+    if (heads.length === 0) return { total, items: [] }
+    const occs = heads.map(h => Number(h.occ))
+    const stepRows = await this.rows(
+      `SELECT occ, step, event_id, tid, gap FROM rasp_match
+       WHERE run_id = ${rid} AND occ IN (${occs.join(', ')}) ORDER BY occ, event_id`,
+    )
+    const steps = new Map<number, OccurrencePage['items'][number]['steps']>()
+    for (const r of stepRows) {
+      const o = Number(r.occ)
+      const list = steps.get(o) ?? []
+      list.push({ step: Number(r.step), eventId: Number(r.event_id), tid: Number(r.tid), gap: num(r.gap) })
+      steps.set(o, list)
+    }
+    return {
+      total,
+      items: heads.map(h => ({ occ: Number(h.occ), ruleId: h.rule_id as string, steps: steps.get(Number(h.occ)) ?? [] })),
+    }
+  }
+
+  // Every occurrence's first event, for the timing strip, plus the run's
+  // syscall id range as the strip's scale.
+  async matchPositions(runId: number, rules: Rule[], target: string, category: RaspCategory): Promise<EvidencePositions> {
+    const rid = this.resolveRun(runId)
+    const effective = rules.filter(r => r.enabled)
+    if (effective.length === 0 || !(await this.ensureMatches(rid, effective))) return { min: 0, max: 0, points: [] }
+    const range = await this.rows(
+      `SELECT min(id) AS lo, max(id) AS hi FROM ev WHERE run_id = ${rid} AND type = 'syscall' AND span IS NULL`)
+    const pts = await this.rows(
+      `WITH ${this.keptMatchesCte(rid, effective)}
+       SELECT occ, min(event_id) AS first, arg_min(tid, event_id) AS tid
+       FROM m WHERE target = ? AND category = ? GROUP BY occ ORDER BY first, occ`,
+      [target, category],
+    )
+    return {
+      min: num(range[0]?.lo) ?? 0,
+      max: num(range[0]?.hi) ?? 0,
+      points: pts.map(p => ({ occ: Number(p.occ), eventId: Number(p.first), tid: Number(p.tid) })),
+    }
+  }
+
+  // A batch of eventById for the records on screen: input order, unknown ids
+  // skipped. Capped so a renderer bug cannot ask for the whole run at once.
+  async eventsByIds(ids: number[], runId?: number): Promise<SyscallEvent[]> {
+    const rid = this.resolveRun(runId)
+    if (ids.length > 500) throw new Error('eventsByIds: at most 500 ids per call')
+    const clean = [...new Set(ids.map(i => Math.trunc(Number(i))).filter(Number.isSafeInteger))]
+    if (clean.length === 0) return []
+    const rows = await this.rows(
+      `SELECT to_json(ev) AS js FROM ev WHERE run_id = ${rid} AND type = 'syscall' AND span IS NULL
+       AND id IN (${clean.join(', ')})`,
+    )
+    const byId = new Map<number, SyscallEvent>()
+    for (const r of rows) {
+      const { run_id: _drop, ...ev } = JSON.parse(r.js as string)
+      byId.set(Number(ev.id), ev as SyscallEvent)
+    }
+    return ids.map(i => byId.get(Math.trunc(Number(i)))).filter((e): e is SyscallEvent => e !== undefined)
   }
 
   // The run's module load-path table, as plain data for the pure classifier.

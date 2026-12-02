@@ -1,5 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { resolve } from 'node:path'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { resolve, join } from 'node:path'
 import { GraphStore } from '../src/main/graph-store'
 import { rulesFingerprint } from '../src/main/match-table'
 import {
@@ -99,5 +101,78 @@ describe('match table behind suggest()', () => {
     expect(rulesFingerprint(a)).toBe(rulesFingerprint(BUILTINS()))
     expect(rulesFingerprint(a.map((r, i) => i === 0 ? { ...r, enabled: !r.enabled } : r))).not.toBe(rulesFingerprint(a))
     expect(rulesFingerprint([...a].reverse())).not.toBe(rulesFingerprint(a))
+  })
+})
+
+function fixture(lines: object[]): string {
+  const dir = mkdtempSync(join(tmpdir(), 'anubee-'))
+  const p = join(dir, 'run.jsonl')
+  writeFileSync(p, lines.map(l => JSON.stringify(l)).join('\n'))
+  return p
+}
+
+const evA = { type: 'syscall', id: 1, pid: 100, tid: 101, syscall_nr: 56, syscall: 'openat',
+  args: ['0xffffff9c', '0x0'], retval: 7, string_args: { '1': '/system/bin/su' },
+  fd_args: {}, decoded_args: {}, java_stack: ['com.example.app.RootCheck.run'],
+  backtrace: [{ frame: 0, addr: '0x1', symbol: 'libexample.so!check_su+0x10' }] }
+
+describe('match evidence reads', () => {
+  it('evidence totals equal every suggestion\'s occurrences', async () => {
+    const { store, runId } = await load()
+    const rules = BUILTINS()
+    const all = await store.suggest(runId, rules)
+    const index = await store.matchIndex(runId, rules)
+    expect(index).toHaveLength(all.length)
+    for (const s of all) {
+      const page = await store.matchOccurrences(runId, rules, s.target, s.category, 0, 1)
+      expect(page.total).toBe(s.occurrences)
+      const pos = await store.matchPositions(runId, rules, s.target, s.category)
+      expect(pos.points).toHaveLength(s.occurrences)
+      const entry = index.find(e => e.target === s.target && e.category === s.category)!
+      expect(entry.rules.reduce((n, r) => n + r.occurrences, 0)).toBe(s.occurrences)
+    }
+  })
+
+  it('excludes occurrences below a rule\'s floor', async () => {
+    const bt = [{ frame: 0, addr: '0x1000', symbol: 'libc.so!__openat+0x8' },
+                { frame: 1, addr: '0x2100', symbol: 'libsentinel.so!scan+0x10' }]
+    const events = [1, 2, 3].map(id => ({ ...evA, id, syscall: 'openat', string_args: { '1': '/proc/self/task/9/comm' }, backtrace: bt }))
+    const r: Rule = { id: 'thr', category: 'hook', confidence: 0.7, rationale: 'r', enabled: true, source: 'global',
+      minOccurrences: 3, correlate: 'symbol+tid', maxGap: 50, mode: 'ordered',
+      steps: [{ syscalls: ['openat'], field: 'string_args', op: 'path_matches', value: '/comm$' }] }
+    const store = new GraphStore()
+    stores.push(store)
+    const { runId } = await store.ingest(fixture(events))
+    const at = await store.matchIndex(runId, [r])
+    expect(at).toHaveLength(1)
+    const four = { ...r, minOccurrences: 4 }
+    expect(await store.matchIndex(runId, [four])).toEqual([])
+    expect((await store.matchOccurrences(runId, [four], at[0].target, 'hook', 0, 10)).total).toBe(0)
+  })
+
+  it('pages occurrences in first-event order', async () => {
+    const { store, runId } = await load()
+    const rules = BUILTINS()
+    const all = await store.suggest(runId, rules)
+    const big = all.find(s => s.occurrences >= 4)!
+    expect(big).toBeDefined()
+    const a = await store.matchOccurrences(runId, rules, big.target, big.category, 0, 2)
+    const b = await store.matchOccurrences(runId, rules, big.target, big.category, 2, 2)
+    const ab = await store.matchOccurrences(runId, rules, big.target, big.category, 0, 4)
+    expect([...a.items, ...b.items]).toEqual(ab.items)
+    const firsts = ab.items.map(o => o.steps[0].eventId)
+    expect(firsts).toEqual([...firsts].sort((x, y) => x - y))
+    for (const o of ab.items) {
+      const ids = o.steps.map(st => st.eventId)
+      expect(ids).toEqual([...ids].sort((x, y) => x - y))
+    }
+  })
+
+  it('eventsByIds keeps input order and skips unknown ids', async () => {
+    const store = new GraphStore()
+    stores.push(store)
+    const { runId } = await store.ingest(fixture([1, 2, 3].map(id => ({ ...evA, id }))))
+    const got = await store.eventsByIds([3, 999, 1], runId)
+    expect(got.map(e => e.id)).toEqual([3, 1])
   })
 })
