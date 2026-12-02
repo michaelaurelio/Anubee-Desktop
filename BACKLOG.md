@@ -817,13 +817,15 @@ long-standing giant grey arrowhead on dimmed graph edges (see the FIXED entry
 below). Full detail in `DOCUMENTATION.md`'s "UI/UX round 2" section.
 
 ### Screenshot-harness hygiene nuisance
-- **The shots harness's Add-Tag step writes into the tracked fixture sidecar.**
-  `npm run shots` drives an Add-Tag interaction against
-  `tests/fixtures/detector_snap.jsonl.anubee-desktop.json` (the tracked example
-  sidecar), so each harness run mutates a tracked file and shows up as a
-  working-tree diff. Pre-existing, not introduced this session; address by
-  running the harness against a temp copy of the fixture (or a temp
-  `userData` dir) instead of the tracked one.
+- *Resolved (2026-12-02):* **the shots harness wrote into the tracked fixture
+  sidecar.** It now loads a temp copy of `detector_snap.jsonl` (and its sidecar),
+  and `tests/fixture-hygiene.test.ts` fails if a tracked fixture sidecar holds a
+  local absolute path.
+- **The harness's Add-Tag and Quit steps are broken since the tag popup
+  redesign (9bc36c6).** Step 3d clicks a "Save tag" button that no longer
+  exists, so no tag is saved, the run is never dirty, and the Quit step's
+  save-on-close modal never appears: the app closes and the harness throws at
+  `waitForSelector`. Update step 3d to the redesigned popup's save control.
 
 ### Deferred by design
 - **Project-bundle auto-save.** Save project is manual-only (Export menu or
