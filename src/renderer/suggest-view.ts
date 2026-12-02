@@ -13,6 +13,8 @@ import {
 import { buildFilterPop, type FilterPop } from './suggest-filter-pop'
 import { occurrenceEl, stripTicks, tickEl, tickTitle } from './suggest-evidence-pane'
 import { renderRecordDetail } from './suggest-detail-pane'
+import { keyAction } from './suggest-keys'
+import { isModalOpen } from './modal'
 
 // Occurrences fetched per page; the next page loads when the list is scrolled to its end.
 const PAGE = 50
@@ -98,6 +100,10 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
   let rules: Rule[] = []
   const filters: Record<Tab, SuggestFilter> = { open: { ...DEFAULT_FILTER }, reviewed: { ...DEFAULT_FILTER } }
   const selected: Record<Tab, string | null> = { open: null, reviewed: null }
+  const batch: Record<Tab, Set<string>> = { open: new Set(), reviewed: new Set() }
+  let shownKeys: string[] = []      // the current tab's visible rows, in order
+  let busy = false                  // a confirm / reject / undo is being persisted
+  let undoPrompt: ReviewedItem[] | null = null
 
   // ---- skeleton --------------------------------------------------------------
   host.innerHTML = ''
@@ -107,7 +113,7 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
     const b = el('button', 'sx-tab')
     b.dataset.tab = t
     b.append(el('span', 'sx-tab-l', label), el('span', 'sx-n', '0'))
-    b.onclick = () => { if (tab !== t) { closePop(); tab = t; render() } }
+    b.onclick = () => { if (tab !== t) { closePop(); undoPrompt = null; tab = t; render() } }
     return b
   }
   const openTab = tabBtn('open', 'Open')
@@ -144,7 +150,9 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
   body.append(list, evidence, detail)
 
   const message = el('div', 'sx-message hidden')
-  host.append(top, body, message)
+  const foot = el('div', 'sx-foot',
+    'j/k suggestion · ↑/↓ record · c confirm · r reject · u undo · x select · f filter · Ctrl+Enter open in Graph')
+  host.append(top, body, message, foot)
 
   // ---- filter popup ------------------------------------------------------------
   let pop: FilterPop | null = null
@@ -290,7 +298,8 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
     evRules.innerHTML = ''
     if (!subject) return
     evHead.append(chip(subject.category), el('span', 'sx-ev-target', targetLabel(subject.target)), el('span', 'sx-grow'))
-    evHead.appendChild(el('span', 'sx-ev-actions'))
+    evHead.appendChild(actionsEl())
+    if (undoPrompt) evHead.appendChild(undoPromptEl(undoPrompt))
     for (const r of subject.rules) {
       const rule = ruleById(r.ruleId)
       evRules.appendChild(el('span', 'sx-rule', `${r.ruleId} ×${r.occurrences}${rule ? ` · ${pct(rule.confidence)}` : ''}`))
@@ -415,12 +424,161 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
     if (selEvent === eventId) renderDetail()
   }
 
+  // ---- actions ----------------------------------------------------------------
+  function pruneBatch(t: Tab, keys: string[]): void {
+    for (const k of [...batch[t]]) if (!keys.includes(k)) batch[t].delete(k)
+  }
+
+  function button(cls: string, label: string, onClick: () => void, title?: string): HTMLButtonElement {
+    const b = el('button', `btn ${cls}`, label)
+    b.type = 'button'
+    if (title) b.title = title
+    b.onclick = onClick
+    return b
+  }
+
+  // Confirm / Reject on Open, Undo on Reviewed; the batch versions while rows
+  // are batched with x.
+  function actionsEl(): HTMLElement {
+    const box = el('span', 'sx-ev-actions')
+    const n = batch[tab].size
+    if (n > 0) {
+      box.appendChild(el('span', 'sx-batch-n', `${n} selected`))
+      if (tab === 'open') {
+        box.append(button('sx-confirm-all', 'Confirm all', () => { void act('confirm') }),
+          button('sx-reject-all', 'Reject all', () => { void act('reject') }))
+      } else {
+        box.appendChild(button('sx-undo-all', 'Undo all', () => { void act('undo') }))
+      }
+      return box
+    }
+    if (tab === 'open') {
+      box.append(button('sx-confirm', 'Confirm', () => { void act('confirm') }, 'Confirm (c)'),
+        button('sx-reject', 'Reject', () => { void act('reject') }, 'Reject (r)'))
+    } else {
+      box.appendChild(button('sx-undo', 'Undo', () => { void act('undo') }, 'Undo (u)'))
+    }
+    return box
+  }
+
+  function undoPromptEl(items: ReviewedItem[]): HTMLElement {
+    const p = el('div', 'sx-undo-confirm')
+    p.appendChild(el('span', undefined, items.length === 1
+      ? 'This tag has a note; undo removes it.'
+      : 'Some of these tags have notes; undo removes them.'))
+    p.append(button('sx-undo-yes', 'Undo anyway', () => { void act('undo', true) }),
+      button('ghost sx-undo-no', 'Cancel', () => { undoPrompt = null; paintHead() }))
+    return p
+  }
+
+  // After acting on `gone`, the row to land on: the next visible row that is not
+  // gone, else the nearest one before it.
+  function nextAfter(gone: Set<string>): string | null {
+    const cur = selected[tab]
+    if (cur !== null && !gone.has(cur)) return cur
+    const i = cur === null ? -1 : shownKeys.indexOf(cur)
+    for (let j = i + 1; j < shownKeys.length; j++) if (!gone.has(shownKeys[j])) return shownKeys[j]
+    for (let j = i - 1; j >= 0; j--) if (!gone.has(shownKeys[j])) return shownKeys[j]
+    return null
+  }
+
+  async function act(kind: 'confirm' | 'reject' | 'undo', noteOk = false): Promise<void> {
+    if (busy || runId === undefined) return
+    const t = tab
+    if ((kind === 'undo') !== (t === 'reviewed')) return
+    const keys = batch[t].size > 0 ? [...batch[t]] : selected[t] !== null ? [selected[t]!] : []
+    if (keys.length === 0) return
+    const gone = new Set(keys)
+    busy = true
+    try {
+      if (kind === 'undo') {
+        const items = currentReviewed().filter(i => gone.has(pairKey(i.target, i.category)))
+        if (!noteOk && items.some(i => i.state === 'confirmed' && i.note)) {
+          undoPrompt = items
+          paintHead()
+          return
+        }
+        undoPrompt = null
+        await deps.undo(items)
+      } else {
+        const items = currentOpen().filter(i => gone.has(pairKey(i.s.target, i.s.category))).map(i => i.s)
+        await (kind === 'confirm' ? deps.confirm(items) : deps.reject(items))
+      }
+    } catch (e) {
+      console.error(`suggestions: ${kind} failed`, e)
+      return
+    } finally {
+      busy = false
+    }
+    const next = nextAfter(gone)
+    batch[t].clear()
+    selected[t] = next
+    render()
+  }
+
+  function toggleBatch(): void {
+    const key = selected[tab]
+    if (key === null) return
+    if (batch[tab].has(key)) batch[tab].delete(key)
+    else batch[tab].add(key)
+    for (const r of rows.querySelectorAll<HTMLElement>('.sx-row')) r.classList.toggle('batch', batch[tab].has(r.dataset.key!))
+    undoPrompt = null
+    paintHead()
+  }
+
+  function moveRow(step: number): void {
+    if (shownKeys.length === 0) return
+    const i = selected[tab] === null ? -1 : shownKeys.indexOf(selected[tab]!)
+    const j = Math.min(shownKeys.length - 1, Math.max(0, i + step))
+    if (j === i) return
+    select(tab, shownKeys[j])
+    rows.querySelector<HTMLElement>('.sx-row.sel')?.scrollIntoView?.({ block: 'nearest' })
+  }
+
+  async function moveRecord(step: number): Promise<void> {
+    const flat = (): { occ: number; eventId: number }[] => occs.flatMap(o => o.steps.map(s => ({ occ: o.occ, eventId: s.eventId })))
+    let list = flat()
+    const i = list.findIndex(r => r.occ === selOcc && r.eventId === selEvent)
+    if (step > 0 && i === list.length - 1 && occs.length < occTotal) {
+      await loadMore()
+      list = flat()
+    }
+    const j = Math.min(list.length - 1, Math.max(0, i + step))
+    if (j < 0 || j === i) return
+    selectRecord(list[j].occ, list[j].eventId)
+  }
+
+  function onKey(e: KeyboardEvent): void {
+    if (!active || !host.isConnected || runId === undefined || isModalOpen()) return
+    const a = keyAction(e)
+    if (a === null) return
+    e.preventDefault()
+    switch (a) {
+      case 'next': moveRow(1); break
+      case 'prev': moveRow(-1); break
+      case 'recNext': void moveRecord(1); break
+      case 'recPrev': void moveRecord(-1); break
+      case 'confirm': void act('confirm'); break
+      case 'reject': void act('reject'); break
+      case 'undo': void act('undo'); break
+      case 'toggleBatch': toggleBatch(); break
+      case 'filter': if (pop) closePop(); else openPop(); break
+      case 'openGraph': void openInGraph(); break
+      case 'escape':
+        if (undoPrompt) { undoPrompt = null; paintHead() }
+        else if (batch[tab].size) { batch[tab].clear(); render() }
+        break
+    }
+  }
+  document.addEventListener('keydown', onKey)
+
   // ---- helpers ---------------------------------------------------------------
   function showMessage(text: string | null): void {
     message.classList.toggle('hidden', text === null)
     message.textContent = text ?? ''
     body.classList.toggle('hidden', text !== null)
     top.classList.toggle('hidden', text !== null)
+    foot.classList.toggle('hidden', text !== null)
   }
 
   function currentOpen(): OpenItem[] { return openItems(all, index, deps.tags(), deps.dismissed()) }
@@ -472,17 +630,22 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
       rows.appendChild(el('div', 'sx-empty', open.length === 0
         ? 'No open suggestions - the rules found nothing on this run, or every suggestion has been reviewed.'
         : 'No suggestion matches the current filter.'))
+      shownKeys = []
+      batch.open.clear()
       selected.open = null
       syncEvidence(null)
       return
     }
     const keys = shown.map(i => pairKey(i.s.target, i.s.category))
+    shownKeys = keys
+    pruneBatch('open', keys)
     if (selected.open === null || !keys.includes(selected.open)) selected.open = keys[0]
     for (const item of shown) {
       const key = pairKey(item.s.target, item.s.category)
       const r = el('div', 'sx-row')
       r.dataset.key = key
       if (key === selected.open) r.classList.add('sel')
+      if (batch.open.has(key)) r.classList.add('batch')
       const line = el('div', 'sx-line')
       line.append(chip(item.s.category), el('span', 'sx-target', targetLabel(item.s.target)))
       const meta = el('div', 'sx-meta', `${pct(item.s.confidence)} · ${item.s.occurrences}x · ${plural(item.rules.length, 'rule')}`)
@@ -501,17 +664,22 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
       rows.appendChild(el('div', 'sx-empty', reviewed.length === 0
         ? 'Nothing reviewed yet. Confirmed and rejected suggestions appear here.'
         : 'No reviewed item matches the current filter.'))
+      shownKeys = []
+      batch.reviewed.clear()
       selected.reviewed = null
       syncEvidence(null)
       return
     }
     const keys = shown.map(i => pairKey(i.target, i.category))
+    shownKeys = keys
+    pruneBatch('reviewed', keys)
     if (selected.reviewed === null || !keys.includes(selected.reviewed)) selected.reviewed = keys[0]
     for (const item of shown) {
       const key = pairKey(item.target, item.category)
       const r = el('div', `sx-row ${item.state}`)
       r.dataset.key = key
       if (key === selected.reviewed) r.classList.add('sel')
+      if (batch.reviewed.has(key)) r.classList.add('batch')
       const line = el('div', 'sx-line')
       line.append(chip(item.category), el('span', 'sx-target', targetLabel(item.target)))
       const meta = el('div', 'sx-meta')
@@ -525,6 +693,7 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
   }
 
   function select(t: Tab, key: string): void {
+    if (selected[t] !== key) undoPrompt = null
     selected[t] = key
     for (const r of rows.querySelectorAll<HTMLElement>('.sx-row')) r.classList.toggle('sel', r.dataset.key === key)
     syncEvidence(subjectOf())
@@ -577,6 +746,9 @@ export function createSuggestView(host: HTMLElement, deps: SuggestViewDeps): Sug
     filters.reviewed = { ...DEFAULT_FILTER }
     selected.open = null
     selected.reviewed = null
+    batch.open.clear()
+    batch.reviewed.clear()
+    undoPrompt = null
     clearEvidence()
     evDirty = true
   }

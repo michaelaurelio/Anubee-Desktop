@@ -3,7 +3,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createSuggestView, type SuggestViewDeps } from '../src/renderer/suggest-view'
 import type { Rule, Suggestion } from '../src/shared/rasp-heuristics'
 import type { SyscallEvent } from '../src/shared/events'
-import type { Tag, Dismissed } from '../src/shared/project-store'
+import { suggestionToTag, addDismissed, type Tag, type Dismissed } from '../src/shared/project-store'
 import type { EvidenceOccurrence, MatchIndexEntry, OccurrencePage } from '../src/shared/suggest-evidence'
 
 const ALL: Suggestion[] = [
@@ -384,5 +384,158 @@ describe('record detail', () => {
     expect(h.host.querySelector('.sx-detail')?.textContent).toContain('/data/<img src=x>maps')
     expect(h.host.querySelector('.sx-evidence .sx-val')?.textContent).toBe('/data/<img src=x>maps')
     expect(h.host.querySelector('img')).toBeNull()
+  })
+})
+
+describe('actions, batch and keyboard', () => {
+  const key = (k: string, over: KeyboardEventInit = {}) =>
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...over }))
+  const selectedTarget = (h: Harness) => h.host.querySelector('.sx-row.sel .sx-target')?.textContent
+
+  // deps that behave like main: confirming adds a tag, rejecting a dismissal.
+  function acting(over: Partial<SuggestViewDeps> = {}, state: { tags?: Tag[]; dismissed?: Dismissed[] } = {}): Harness {
+    const h = evidenceHarness(4, over, state)
+    if (!over.confirm) h.deps.confirm = vi.fn(async (items: Suggestion[]) => { for (const x of items) h.tags.push(suggestionToTag(x, 'T')) })
+    if (!over.reject) h.deps.reject = vi.fn(async (items: Suggestion[]) => { for (const x of items) h.dismissed = addDismissed(h.dismissed, x.target, x.category, 'T') })
+    return h
+  }
+
+  it('confirm moves the row to Reviewed and selects the next row', async () => {
+    const h = acting()
+    await shown(h)
+    await flush()
+    ;(h.host.querySelector('.sx-evidence .sx-confirm') as HTMLElement).click()
+    await flush()
+    expect(h.deps.confirm).toHaveBeenCalledWith([ALL[0]])
+    expect(h.host.querySelectorAll('.sx-row')).toHaveLength(2)
+    expect(selectedTarget(h)).toBe('nat:libexample.so!scan_maps')
+    expect(h.host.querySelector('.sx-tab[data-tab="reviewed"] .sx-n')?.textContent).toBe('1')
+  })
+
+  it('reject passes the suggestion to deps.reject', async () => {
+    const h = acting()
+    await shown(h)
+    await flush()
+    key('r')
+    await flush()
+    expect(h.deps.reject).toHaveBeenCalledWith([ALL[0]])
+    expect(selectedTarget(h)).toBe('nat:libexample.so!scan_maps')
+  })
+
+  it('selects the previous row after acting on the last one', async () => {
+    const h = acting()
+    await shown(h)
+    await flush()
+    key('j'); key('j')
+    expect(selectedTarget(h)).toBe('unattributed debugger checks (caller truncated)')
+    key('c')
+    await flush()
+    expect(selectedTarget(h)).toBe('nat:libexample.so!scan_maps')
+  })
+
+  it('batch confirm sends every selected row in one call', async () => {
+    const h = acting()
+    await shown(h)
+    await flush()
+    key('x'); key('j'); key('x')
+    expect(h.host.querySelectorAll('.sx-row.batch')).toHaveLength(2)
+    expect(h.host.querySelector('.sx-evidence .sx-batch-n')?.textContent).toBe('2 selected')
+    ;(h.host.querySelector('.sx-evidence .sx-confirm-all') as HTMLElement).click()
+    await flush()
+    expect(h.deps.confirm).toHaveBeenCalledTimes(1)
+    expect(h.deps.confirm).toHaveBeenCalledWith([ALL[0], ALL[1]])
+    expect(h.host.querySelectorAll('.sx-row')).toHaveLength(1)
+    expect(h.host.querySelectorAll('.sx-row.batch')).toHaveLength(0)
+  })
+
+  it('undo asks first when the tag has a note', async () => {
+    const tagged: Tag = { ...suggestionToTag(ALL[0], '2026-12-01T00:00:00.000Z'), note: 'checked by hand' }
+    const h = acting({}, { tags: [tagged] })
+    await shown(h)
+    ;(h.host.querySelector('.sx-tab[data-tab="reviewed"]') as HTMLElement).click()
+    await flush()
+    ;(h.host.querySelector('.sx-evidence .sx-undo') as HTMLElement).click()
+    expect(h.deps.undo).not.toHaveBeenCalled()
+    expect(h.host.querySelector('.sx-undo-confirm')?.textContent).toContain('This tag has a note; undo removes it')
+    ;(h.host.querySelector('.sx-undo-yes') as HTMLElement).click()
+    await flush()
+    expect(h.deps.undo).toHaveBeenCalledTimes(1)
+    expect((h.deps.undo as ReturnType<typeof vi.fn>).mock.calls[0][0][0]).toMatchObject({ target: ALL[0].target, state: 'confirmed' })
+  })
+
+  it('undo without a note acts at once from the keyboard', async () => {
+    const h = acting({}, { dismissed: [{ target: ALL[1].target, category: 'hook', dismissedAt: 'T' }] })
+    await shown(h)
+    ;(h.host.querySelector('.sx-tab[data-tab="reviewed"]') as HTMLElement).click()
+    await flush()
+    key('u')
+    await flush()
+    expect(h.deps.undo).toHaveBeenCalledTimes(1)
+  })
+
+  it('refresh keeps the selection when the row survives and falls back otherwise', async () => {
+    let list = ALL
+    const h = acting({ suggest: vi.fn(async () => list) })
+    const view = await shown(h)
+    await flush()
+    ;(h.host.querySelectorAll<HTMLElement>('.sx-row')[1]).click()
+    await flush()
+    await view.refresh()
+    await flush()
+    expect(selectedTarget(h)).toBe('nat:libexample.so!scan_maps')
+    list = [ALL[0], ALL[2]]
+    await view.refresh()
+    await flush()
+    expect(selectedTarget(h)).toBe('nat:libexample.so!check_env')
+  })
+
+  it('refresh keeps the selected record', async () => {
+    const h = acting()
+    const view = await shown(h)
+    await flush()
+    key('ArrowDown')
+    expect(h.host.querySelector('.sx-rec.sel')?.getAttribute('data-event')).toBe('14')
+    await view.refresh()
+    await flush()
+    expect(h.host.querySelector('.sx-rec.sel')?.getAttribute('data-event')).toBe('14')
+  })
+
+  it('arrow keys walk the records and Ctrl+Enter opens the selected one', async () => {
+    const h = acting()
+    await shown(h)
+    await flush()
+    key('ArrowDown'); key('ArrowDown')
+    expect(h.host.querySelector('.sx-rec.sel')?.getAttribute('data-event')).toBe('20')
+    key('ArrowUp')
+    expect(h.host.querySelector('.sx-rec.sel')?.getAttribute('data-event')).toBe('14')
+    key('Enter', { ctrlKey: true })
+    await flush()
+    expect(h.deps.openInGraph).toHaveBeenCalledWith(14)
+  })
+
+  it('f opens the filter popup and Escape closes it', async () => {
+    const h = acting()
+    await shown(h)
+    key('f')
+    expect(h.host.querySelector('.sx-pop')).not.toBeNull()
+    key('Escape')
+    expect(h.host.querySelector('.sx-pop')).toBeNull()
+  })
+
+  it('keys do nothing while the view is inactive', async () => {
+    const h = acting()
+    const view = await shown(h)
+    await flush()
+    view.setActive(false)
+    key('c'); key('j')
+    await flush()
+    expect(h.deps.confirm).not.toHaveBeenCalled()
+  })
+
+  it('shows the key footer', async () => {
+    const h = acting()
+    await shown(h)
+    expect(h.host.querySelector('.sx-foot')?.textContent).toBe(
+      'j/k suggestion · ↑/↓ record · c confirm · r reject · u undo · x select · f filter · Ctrl+Enter open in Graph')
   })
 })

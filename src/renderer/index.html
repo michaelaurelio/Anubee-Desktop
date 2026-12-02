@@ -601,6 +601,18 @@
       .sx-gap { padding:1px 12px 1px 52px; color:var(--muted); font-size:10px; }
       .sx-nomatch { margin:14px 12px; padding:10px 12px; border:1px dashed var(--border); border-radius:6px; color:var(--muted); font-size:12px; }
       .sx-detail { width:360px; flex:none; display:flex; flex-direction:column; min-height:0; overflow:auto; }
+      .sx-row.batch { background:var(--accent-soft); }
+      .sx-row.batch.sel { box-shadow:inset 2px 0 0 var(--accent); }
+      .sx-ev-actions .btn { font-size:11px; padding:3px 10px; }
+      .sx-confirm, .sx-confirm-all { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); font-weight:600; }
+      .sx-confirm:hover, .sx-confirm-all:hover { background:var(--accent-bd); }
+      .sx-batch-n { color:var(--accent-fg); font-size:11px; font-weight:600; }
+      .sx-undo-confirm { flex-basis:100%; display:flex; align-items:center; gap:8px; margin-top:6px; padding:6px 8px; font-size:11.5px;
+        border:1px solid var(--accent-bd); background:var(--accent-soft); border-radius:6px; }
+      .sx-undo-confirm span { flex:1; }
+      .sx-ev-head { flex-wrap:wrap; }
+      .sx-foot { height:26px; flex:none; border-top:1px solid var(--border); background:var(--bar); display:flex; align-items:center;
+        padding:0 10px; color:var(--muted); font-size:10.5px; white-space:nowrap; overflow:hidden; }
       .sx-detail .insp-card { margin:8px 12px 0; }
       .sx-detail .insp-card:last-child { margin-bottom:12px; }
       .sx-d-head { display:flex; align-items:center; gap:8px; padding:9px 12px; border-bottom:1px solid var(--border-soft); background:var(--panel); flex:none; }
